@@ -841,6 +841,46 @@ async def list_buyer_renewable_accounts(
     return result
 
 
+async def list_buyer_accounts(db: AsyncSession, buyer_telegram_id: int, *, limit: int = 20) -> list[User]:
+    """Panel accounts delivered to this Telegram buyer.
+
+    Covers paid orders (purchase/renewal) and free test configs by combining the
+    approved orders with the subscription-delivery table, so accounts bought
+    before delivery tracking was added still show up.
+    """
+    user_ids: list[int] = []
+
+    order_stmt = (
+        select(ShopOrder.created_user_id)
+        .where(
+            ShopOrder.buyer_telegram_id == buyer_telegram_id,
+            ShopOrder.status == ShopOrderStatus.approved,
+            ShopOrder.created_user_id.isnot(None),
+        )
+        .order_by(ShopOrder.id.desc())
+    )
+    for user_id in (await db.execute(order_stmt)).scalars().all():
+        if user_id is not None and int(user_id) not in user_ids:
+            user_ids.append(int(user_id))
+
+    delivery_stmt = (
+        select(TelegramSubDelivery.user_id)
+        .where(TelegramSubDelivery.buyer_telegram_id == buyer_telegram_id)
+        .order_by(TelegramSubDelivery.id.desc())
+    )
+    for user_id in (await db.execute(delivery_stmt)).scalars().all():
+        if user_id is not None and int(user_id) not in user_ids:
+            user_ids.append(int(user_id))
+
+    if not user_ids:
+        return []
+
+    user_ids = user_ids[: max(1, limit)]
+    users = list((await db.execute(select(User).where(User.id.in_(user_ids)))).scalars().all())
+    users_by_id = {int(user.id): user for user in users}
+    return [users_by_id[user_id] for user_id in user_ids if user_id in users_by_id]
+
+
 async def update_order_status(
     db: AsyncSession,
     order: ShopOrder,

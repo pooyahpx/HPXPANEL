@@ -12,6 +12,7 @@ from app.db.crud.shop import (
     get_telegram_lang,
     has_test_claimed,
     list_active_plans,
+    list_buyer_accounts,
     list_buyer_orders,
     list_buyer_renewable_accounts,
     list_enabled_shop_configs,
@@ -28,6 +29,7 @@ from app.operation.user import UserOperation
 from app.telegram.keyboards.shop import (
     LangKeyboard,
     ShopAction,
+    ShopBackKeyboard,
     ShopHomeKeyboard,
     ShopIpKeyboard,
     ShopKeyboard,
@@ -43,6 +45,7 @@ from app.telegram.utils import forms
 from app.telegram.utils.i18n import buyer_plan_label, format_bytes, format_price, rich, t
 from app.telegram.utils.shop_helpers import (
     buyer_show_test_button,
+    buyer_usage_line,
     continue_card_checkout,
     continue_online_checkout,
     get_buyer_shop_config,
@@ -920,6 +923,35 @@ async def my_orders(
         text = "\n".join(lines)
     config = await get_buyer_shop_config(db, state, telegram_id=event.from_user.id)
     await event.message.edit_text(text, reply_markup=await _home_markup(db, lang, event.from_user.id, config))
+    await event.answer()
+
+
+@router.callback_query(ShopKeyboard.Callback.filter(ShopAction.usage == F.action))
+async def buyer_usage(
+    event: types.CallbackQuery,
+    db: AsyncSession,
+    state: FSMContext,
+):
+    """Show remaining traffic of the buyer's accounts without opening the subscription."""
+    lang = await _lang(db, event.from_user.id)
+    config = await get_buyer_shop_config(db, state, telegram_id=event.from_user.id)
+    if not config or not config.enabled:
+        await event.message.edit_text(t(lang, "shop_disabled"), reply_markup=ShopHomeKeyboard(lang).as_markup())
+        await event.answer()
+        return
+
+    accounts = await list_buyer_accounts(db, buyer_telegram_id=event.from_user.id)
+    if not accounts:
+        text = t(lang, "usage_empty")
+    else:
+        blocks = [rich(lang, "usage_home")]
+        blocks.extend(buyer_usage_line(lang, account) for account in accounts)
+        text = "\n\n".join(blocks)
+
+    try:
+        await event.message.edit_text(text, reply_markup=ShopBackKeyboard(lang).as_markup())
+    except TelegramBadRequest:
+        await event.message.answer(text, reply_markup=ShopBackKeyboard(lang).as_markup())
     await event.answer()
 
 

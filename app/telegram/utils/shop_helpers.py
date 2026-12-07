@@ -193,6 +193,50 @@ def shop_home_text(lang: str, config: ShopConfig | None) -> str:
     return rich(lang, "shop_home")
 
 
+def buyer_usage_line(lang: str, user) -> str:
+    """One block of the buyer's usage screen (used/total/remaining/expiry)."""
+    from datetime import UTC, datetime
+
+    from app.telegram.utils.shared import readable_size
+
+    used_traffic = int(user.used_traffic or 0)
+    data_limit = int(user.data_limit or 0)
+
+    if data_limit > 0:
+        remaining_bytes = max(data_limit - used_traffic, 0)
+        limit_label = readable_size(data_limit)
+        remaining_label = readable_size(remaining_bytes) if remaining_bytes else "0"
+    else:
+        limit_label = t(lang, "usage_unlimited")
+        remaining_label = t(lang, "usage_unlimited")
+
+    expire = getattr(user, "expire", None)
+    if expire is not None:
+        expire_at = expire if expire.tzinfo else expire.replace(tzinfo=UTC)
+        expire_label = expire_at.strftime("%Y-%m-%d")
+        days_left = max((expire_at - datetime.now(UTC)).days, 0)
+        days_label = t(lang, "usage_days_left", days=days_left)
+    else:
+        expire_label = t(lang, "usage_no_expire")
+        days_label = t(lang, "usage_no_expire")
+
+    status = getattr(user, "status", None)
+    status_value = getattr(status, "value", status)
+    status_label = t(lang, f"usage_status_{status_value}")
+
+    return rich(
+        lang,
+        "usage_row",
+        username=user.username,
+        status=status_label,
+        limit=limit_label,
+        used=readable_size(used_traffic) if used_traffic else "0",
+        remaining=remaining_label,
+        expire=expire_label,
+        days=days_label,
+    )
+
+
 def card_note_preview(note: str | None, lang: str) -> str:
     if not note:
         return "—"

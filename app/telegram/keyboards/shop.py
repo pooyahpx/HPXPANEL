@@ -43,6 +43,7 @@ class ShopAction(str, Enum):
     apply_discount = "disc"
     clear_discount = "cdsc"
     my_orders = "orders"
+    usage = "usage"
     lang = "lang"
     support = "support"
     test = "test"
@@ -104,6 +105,12 @@ class ShopHomeKeyboard(InlineKeyboardBuilder):
             style=ButtonStyle.SUCCESS,
         )
         rows.extend([1, 1, 2])
+        self.button(
+            text=t(lang, "btn_my_usage"),
+            callback_data=cb(action=ShopAction.usage),
+            style=ButtonStyle.PRIMARY,
+        )
+        rows.append(1)
         if show_test:
             self.button(
                 text=t(lang, "btn_test"),
@@ -130,6 +137,18 @@ class ShopHomeKeyboard(InlineKeyboardBuilder):
         self.button(text=t(lang, "btn_lang"), callback_data=cb(action=ShopAction.lang))
         rows.append(1)
         self.adjust(*rows)
+
+
+class ShopBackKeyboard(InlineKeyboardBuilder):
+    """Single back button used on the read-only buyer screens."""
+
+    def __init__(self, lang: str, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.button(
+            text=t(lang, "btn_back"),
+            callback_data=ShopKeyboardCallback(action=ShopAction.home),
+        )
+        self.adjust(1)
 
 
 class ForceJoinKeyboard(InlineKeyboardBuilder):

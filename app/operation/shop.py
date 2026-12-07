@@ -666,6 +666,8 @@ class ShopOperation(BaseOperation):
                     except Exception:
                         logger.debug("Failed to notify shop buyer %s", order.buyer_telegram_id, exc_info=True)
 
+                await self._send_config_links(db, bot, order.buyer_telegram_id, buyer_lang, user)
+
                 plan_name = plan.name if plan else ("Custom" if getattr(order, "is_custom", False) else "?")
                 await notify_owner_order_approved(
                     db=db,
@@ -688,6 +690,45 @@ class ShopOperation(BaseOperation):
             )
         except Exception:
             logger.debug("Shop approve side-effects failed for order %s", order.id, exc_info=True)
+
+    async def _send_config_links(self, db: AsyncSession, bot, chat_id: int, lang: str, user) -> None:
+        """Send the connection links (v2ray/…) right after the subscription link."""
+        try:
+            from html import escape
+
+            from aiogram.types import BufferedInputFile
+
+            from app.models.settings import ConfigFormat
+            from app.operation.subscription import SubscriptionOperation
+            from app.telegram.utils.i18n import rich
+
+            db_user = await get_user_by_id(
+                db, int(user.id), load_admin=False, load_next_plan=False, load_usage_logs=False
+            )
+            if db_user is None:
+                return
+
+            subscription_operator = SubscriptionOperation(self.operator_type)
+            user_with_inbounds = await subscription_operator.validated_user(db_user)
+            links, _ = await subscription_operator.fetch_config(user_with_inbounds, ConfigFormat.links)
+            if isinstance(links, bytes):
+                links = links.decode("utf-8", "ignore")
+            links = str(links or "").strip()
+            if not links:
+                return
+
+            header = rich(lang, "configs_header")
+            body = f"{header}\n<pre>{escape(links)}</pre>"
+            if len(body) <= 4085:  # Telegram message limit (including formatting)
+                await bot.send_message(chat_id, body)
+            else:
+                await bot.send_document(
+                    chat_id,
+                    BufferedInputFile(links.encode("utf-8"), f"{user.username}-configs.txt"),
+                    caption=header,
+                )
+        except Exception:
+            logger.debug("Failed to send config links to buyer chat %s", chat_id, exc_info=True)
 
     async def _notify_buyer_rejected(self, db: AsyncSession, order: ShopOrder) -> None:
         try:

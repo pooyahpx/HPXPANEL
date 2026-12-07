@@ -53,7 +53,7 @@ export default function GroupModal({ isDialogOpen, onOpenChange, form, editingGr
   const { search: userSearch, debouncedSearch: debouncedUserSearch, setSearch: setUserSearch } = useDebouncedSearch('', 300)
 
   const canReadUsers = hasPermission(admin, 'users', 'read_simple')
-  const canAssignUsers = !editingGroup && hasPermission(admin, 'groups', 'update') && canReadUsers
+  const canAssignUsers = hasPermission(admin, 'groups', 'update') && canReadUsers
   const canAssignAllUsers = canAssignUsers && hasScopeAll(admin, 'users', 'update')
   const showUserPicker = canAssignUsers && assignMode === 'selected'
 
@@ -122,27 +122,79 @@ export default function GroupModal({ isDialogOpen, onOpenChange, form, editingGr
     setUserSearch('')
   }
 
+  const parseAffectedUsers = (response: unknown): number | null => {
+    const detail = (response as { detail?: string } | undefined)?.detail
+    const match = typeof detail === 'string' ? /on (\d+) users?/.exec(detail) : null
+    return match ? Number(match[1]) : null
+  }
+
+  /** Adds the group to the users picked in the assignment section; returns the affected user count. */
+  const applyAssignment = async (groupId: number): Promise<number> => {
+    if (assignMode === 'none') return 0
+
+    const response = await bulkAddGroupsMutation.mutateAsync({
+      data: {
+        group_ids: [groupId],
+        users: assignMode === 'selected' ? selectedUserIds : [],
+      },
+    })
+
+    return parseAffectedUsers(response) ?? (assignMode === 'selected' ? selectedUserIds.length : (usersCountData?.total ?? 0))
+  }
+
   const onSubmit = async (values: GroupFormValues) => {
     try {
+      if (assignMode === 'selected' && selectedUserIds.length === 0) {
+        toast.error(t('error', { defaultValue: 'Error' }), {
+          description: t('group.selectUsersRequired', { defaultValue: 'Select at least one user or change the assignment option' }),
+        })
+        return
+      }
+
       if (editingGroup && editingGroupId) {
         await modifyGroupMutation.mutateAsync({
           groupId: editingGroupId,
           data: values,
         })
-        toast.success(
-          t('group.editSuccess', {
-            name: values.name,
-          }),
-        )
-        queryClient.invalidateQueries({ queryKey: ['/api/groups'] })
-      } else {
-        if (assignMode === 'selected' && selectedUserIds.length === 0) {
-          toast.error(t('error', { defaultValue: 'Error' }), {
-            description: t('group.selectUsersRequired', { defaultValue: 'Select at least one user or change the assignment option' }),
-          })
+
+        let assignedUsersCount = 0
+        try {
+          assignedUsersCount = await applyAssignment(editingGroupId)
+        } catch {
+          queryClient.invalidateQueries({ queryKey: ['/api/groups'] })
+          toast.warning(
+            t('group.editSuccess', {
+              name: values.name,
+            }),
+            {
+              description: t('group.updateAssignFailed', {
+                defaultValue: 'The group was updated, but adding users to it failed. You can retry from the group menu.',
+              }),
+            },
+          )
+          resetAssignment()
+          onOpenChange(false)
+          form.reset()
           return
         }
 
+        if (assignedUsersCount > 0) {
+          queryClient.invalidateQueries({ queryKey: ['/api/users'] })
+        }
+        queryClient.invalidateQueries({ queryKey: ['/api/groups'] })
+
+        toast.success(
+          assignedUsersCount > 0
+            ? t('group.editSuccessWithUsers', {
+                name: values.name,
+                count: assignedUsersCount,
+                defaultValue: 'Group «{{name}}» updated and added to {{count}} users',
+              })
+            : t('group.editSuccess', {
+                name: values.name,
+              }),
+        )
+      } else {
         const createdGroup = await addGroupMutation.mutateAsync({
           data: values,
         })
@@ -151,13 +203,7 @@ export default function GroupModal({ isDialogOpen, onOpenChange, form, editingGr
         let assignmentFailed = false
         if (assignMode !== 'none') {
           try {
-            await bulkAddGroupsMutation.mutateAsync({
-              data: {
-                group_ids: [createdGroup.id],
-                users: assignMode === 'selected' ? selectedUserIds : [],
-              },
-            })
-            assignedUsersCount = assignMode === 'selected' ? selectedUserIds.length : (usersCountData?.total ?? 0)
+            assignedUsersCount = await applyAssignment(createdGroup.id)
           } catch {
             assignmentFailed = true
           }
@@ -302,7 +348,11 @@ export default function GroupModal({ isDialogOpen, onOpenChange, form, editingGr
                     <UserPlus className="h-4 w-4" />
                     <span>{t('group.assignUsers', { defaultValue: 'Assign to users' })}</span>
                   </div>
-                  <p className="text-muted-foreground text-xs">{t('group.assignUsersDescription', { defaultValue: 'Optionally add this group to users right after it is created.' })}</p>
+                  <p className="text-muted-foreground text-xs">
+                    {editingGroup
+                      ? t('group.assignUsersEditDescription', { defaultValue: 'Add the users picked below to this group. Users that already belong to it are skipped.' })
+                      : t('group.assignUsersDescription', { defaultValue: 'Optionally add this group to users right after it is created.' })}
+                  </p>
                 </div>
 
                 <ToggleGroup
@@ -319,7 +369,7 @@ export default function GroupModal({ isDialogOpen, onOpenChange, form, editingGr
                   className="flex w-full gap-1"
                 >
                   <ToggleGroupItem value="none" className="h-8 min-w-0 flex-1 px-2 text-xs">
-                    <span className="truncate">{t('group.assignModeNone', { defaultValue: 'None' })}</span>
+                    <span className="truncate">{editingGroup ? t('group.assignModeKeep', { defaultValue: "Don't change" }) : t('group.assignModeNone', { defaultValue: 'None' })}</span>
                   </ToggleGroupItem>
                   {canAssignAllUsers && (
                     <ToggleGroupItem value="all" className="h-8 min-w-0 flex-1 px-2 text-xs">

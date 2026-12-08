@@ -183,6 +183,7 @@ class AdminModify(BaseModel):
     discord_webhook: str | None = None
     status: AdminStatusModify | None = None
     data_limit: int | None = None
+    used_traffic: int | None = Field(default=None, ge=0)
     sub_template: str | None = None
     sub_domain: str | None = None
     profile_title: str | None = None
@@ -223,6 +224,21 @@ class AdminCreate(AdminModify):
     username: str
     password: str
     role_id: int
+
+
+class AdminUsageAdjust(BaseModel):
+    """Adjust an admin's used_traffic by delta_bytes or set an exact used_traffic."""
+
+    delta_bytes: int | None = None
+    used_traffic: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def validate_mode(self):
+        has_delta = self.delta_bytes is not None
+        has_exact = self.used_traffic is not None
+        if has_delta == has_exact:
+            raise ValueError("Provide exactly one of delta_bytes or used_traffic")
+        return self
 
 
 class AdminInDB(AdminDetails):

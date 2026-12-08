@@ -1107,7 +1107,26 @@
       "traffic": "نظارت بر مصرف ترافیک مدیر در طول زمان",
       "no_traffic": "داده‌ای برای ترافیک موجود نیست"
     },
-    "disabled": "???????"
+    "disabled": "???????",
+    "usedTrafficInput": "حجم مصرف‌شده",
+    "adjustUsage": "تنظیم حجم مصرفی",
+    "adjustUsageTitle": "تغییر دستی حجم مصرفی مدیر",
+    "adjustUsageDescription": "حجم مصرف‌شده مدیر را به‌صورت دستی اضافه، کم یا مقدار دقیق آن را تنظیم کنید (مثلاً برای مصرف کانفیگ مادر خارجی).",
+    "usedTrafficLabel": "مصرف‌شده",
+    "limitLabel": "سقف حجم",
+    "remainingLabel": "باقیمانده",
+    "adjustUsageModeDelta": "افزایش / کاهش (±)",
+    "adjustUsageModeExact": "تنظیم مقدار دقیق (=)",
+    "adjustUsageAdd": "افزودن به مصرف",
+    "adjustUsageSubtract": "کسر از مصرف",
+    "adjustUsageExactHint": "مقدار دقیق کل حجم مصرف‌شده مدیر را بر حسب گیگابایت وارد کنید.",
+    "adjustUsagePreviewUsed": "مصرف جدید",
+    "adjustUsagePreviewRemaining": "باقیمانده جدید",
+    "adjustUsageWillLimit": "با رسیدن یا عبور از سقف، وضعیت این مدیر به محدود تغییر می‌کند.",
+    "adjustUsageWillActivate": "با کاهش مصرف زیر سقف، وضعیت این مدیر دوباره فعال می‌شود.",
+    "adjustUsageApply": "اعمال تغییر",
+    "adjustUsageSuccess": "حجم مصرف‌شده «{{name}}» به {{used}} تغییر یافت",
+    "adjustUsageFailed": "تغییر حجم مصرف‌شده برای «{{name}}» ناموفق بود"
   },
   "apiKeys": {
     "title": "کلیدهای API",

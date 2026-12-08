@@ -3,7 +3,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { cn } from '@/lib/utils'
 import useDirDetection from '@/hooks/use-dir-detection'
 import React, { useState, useMemo, memo, useCallback, useEffect } from 'react'
-import { ChevronDown, Edit2, Power, PowerOff, RefreshCw, Trash2, UserCheck, UserMinus, UserRound, UserRoundKey, UserX, MoreVertical, Users } from 'lucide-react'
+import { ChevronDown, Edit2, Gauge, Power, PowerOff, RefreshCw, Trash2, UserCheck, UserMinus, UserRound, UserRoundKey, UserX, MoreVertical, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AdminDetails } from '@/service/api'
 import { useTranslation } from 'react-i18next'
@@ -17,6 +17,7 @@ interface DataTableProps<TData extends AdminDetails> {
   data: TData[]
   currentAdminUsername?: string
   onEdit?: (admin: AdminDetails) => void
+  onAdjustUsage?: (admin: AdminDetails) => void
   onDelete?: (admin: AdminDetails) => void
   onToggleStatus?: (admin: AdminDetails) => void
   setStatusToggleDialogOpen: (isOpen: boolean) => void
@@ -37,6 +38,7 @@ const ExpandedRowContent = memo(
   ({
     row,
     onEdit,
+    onAdjustUsage,
     onDelete,
     onToggleStatus,
     onResetUsage,
@@ -47,6 +49,7 @@ const ExpandedRowContent = memo(
   }: {
     row: AdminDetails
     onEdit?: (admin: AdminDetails) => void
+    onAdjustUsage?: (admin: AdminDetails) => void
     onDelete?: (admin: AdminDetails) => void
     onToggleStatus?: (admin: AdminDetails) => void
     onResetUsage?: (admin: AdminDetails) => void
@@ -60,6 +63,7 @@ const ExpandedRowContent = memo(
     const isDisabled = getAdminStatus(row) === 'disabled'
     const nonDestructiveActionCount =
       (!isOwnerTarget && row.username !== currentAdminUsername && onToggleStatus ? 1 : 0) +
+      (onAdjustUsage ? 1 : 0) +
       (onResetUsage ? 1 : 0) +
       (!isOwnerTarget && onDisableAllActiveUsers ? 1 : 0) +
       (!isOwnerTarget && onActivateAllDisabledUsers ? 1 : 0) +
@@ -114,6 +118,18 @@ const ExpandedRowContent = memo(
                     >
                       {isDisabled ? <Power className="mr-2 h-4 w-4" /> : <PowerOff className="mr-2 h-4 w-4" />}
                       {isDisabled ? t('enable') : t('disable')}
+                    </DropdownMenuItem>
+                  )}
+                  {onAdjustUsage && (
+                    <DropdownMenuItem
+                      onSelect={e => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        onAdjustUsage(row)
+                      }}
+                    >
+                      <Gauge className="mr-2 h-4 w-4" />
+                      {t('admins.adjustUsage', { defaultValue: 'Adjust Usage' })}
                     </DropdownMenuItem>
                   )}
                   {onResetUsage && (
@@ -197,6 +213,7 @@ export function DataTable<TData extends AdminDetails>({
   data,
   currentAdminUsername,
   onEdit,
+  onAdjustUsage,
   onDelete,
   onToggleStatus,
   onResetUsage,
@@ -461,6 +478,7 @@ export function DataTable<TData extends AdminDetails>({
                             <ExpandedRowContent
                               row={row.original}
                               onEdit={onEdit}
+                              onAdjustUsage={onAdjustUsage}
                               onDelete={onDelete}
                               onToggleStatus={onToggleStatus}
                               onResetUsage={onResetUsage}

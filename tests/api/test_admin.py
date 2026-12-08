@@ -1561,3 +1561,163 @@ def test_admins_list_includes_limited_count(access_token):
         assert data["limited"] >= 1
     finally:
         delete_admin(access_token, admin["username"])
+
+
+def test_adjust_admin_usage_delta_and_exact(access_token):
+    """Adjusting used_traffic by delta or exact value updates used_traffic, lifetime_used_traffic, and status."""
+    gib = 1024**3
+    admin = create_admin(access_token)
+    try:
+        client.put(
+            f"/api/admin/by-id/{admin['id']}",
+            json={"data_limit": 1000 * gib},
+            headers=auth_headers(access_token),
+        )
+        _set_admin_traffic(admin["username"], used_traffic=800 * gib)
+
+        # Add +100 GiB (800 -> 900 GiB) via by-id
+        resp = client.post(
+            f"/api/admin/by-id/{admin['id']}/adjust-usage",
+            json={"delta_bytes": 100 * gib},
+            headers=auth_headers(access_token),
+        )
+        assert resp.status_code == status.HTTP_200_OK
+        data = resp.json()
+        assert data["used_traffic"] == 900 * gib
+        assert data["lifetime_used_traffic"] == 900 * gib
+        assert data["status"] == "active"
+
+        # Add another +100 GiB (900 -> 1000 GiB == data_limit) -> limited
+        resp = client.post(
+            f"/api/admin/by-username/{admin['username']}/adjust-usage",
+            json={"delta_bytes": 100 * gib},
+            headers=auth_headers(access_token),
+        )
+        assert resp.status_code == status.HTTP_200_OK
+        assert resp.json()["used_traffic"] == 1000 * gib
+        assert resp.json()["status"] == "limited"
+
+        # Subtract 150 GiB -> back to active (850 GiB)
+        resp = client.post(
+            f"/api/admin/{admin['username']}/adjust-usage",
+            json={"delta_bytes": -150 * gib},
+            headers=auth_headers(access_token),
+        )
+        assert resp.status_code == status.HTTP_200_OK
+        assert resp.json()["used_traffic"] == 850 * gib
+        assert resp.json()["status"] == "active"
+
+        # Subtracting past zero clamps to 0
+        resp = client.post(
+            f"/api/admin/by-id/{admin['id']}/adjust-usage",
+            json={"delta_bytes": -2000 * gib},
+            headers=auth_headers(access_token),
+        )
+        assert resp.status_code == status.HTTP_200_OK
+        assert resp.json()["used_traffic"] == 0
+
+        # Exact set via adjust-usage
+        resp = client.post(
+            f"/api/admin/by-id/{admin['id']}/adjust-usage",
+            json={"used_traffic": 900 * gib},
+            headers=auth_headers(access_token),
+        )
+        assert resp.status_code == status.HTTP_200_OK
+        assert resp.json()["used_traffic"] == 900 * gib
+        assert resp.json()["status"] == "active"
+
+        # Exact set via PUT AdminModify
+        resp = client.put(
+            f"/api/admin/by-id/{admin['id']}",
+            json={"used_traffic": 1000 * gib},
+            headers=auth_headers(access_token),
+        )
+        assert resp.status_code == status.HTTP_200_OK
+        assert resp.json()["used_traffic"] == 1000 * gib
+        assert resp.json()["status"] == "limited"
+    finally:
+        delete_admin(access_token, admin["username"])
+
+
+def test_adjust_admin_usage_keeps_disabled_status(access_token):
+    """Disabled admin remains disabled when used_traffic is adjusted."""
+    admin = create_admin(access_token)
+    try:
+        client.put(
+            f"/api/admin/by-id/{admin['id']}",
+            json={"data_limit": 1000, "status": "disabled"},
+            headers=auth_headers(access_token),
+        )
+        resp = client.post(
+            f"/api/admin/by-id/{admin['id']}/adjust-usage",
+            json={"delta_bytes": 500},
+            headers=auth_headers(access_token),
+        )
+        assert resp.status_code == status.HTTP_200_OK
+        assert resp.json()["used_traffic"] == 500
+        assert resp.json()["status"] == "disabled"
+    finally:
+        delete_admin(access_token, admin["username"])
+
+
+def test_adjust_admin_usage_validation_and_permissions(access_token):
+    """Validate payload constraints and prevent non-owner self-adjustment."""
+    role_response = client.post(
+        "/api/admin-role",
+        headers=auth_headers(access_token),
+        json={
+            "name": unique_name("usage_mgr"),
+            "permissions": {"admins": {"read": True, "update": True}},
+            "limits": {},
+            "features": {"can_use_reset_strategy": True, "can_use_next_plan": True},
+            "access": {},
+        },
+    )
+    assert role_response.status_code == status.HTTP_201_CREATED
+    role = role_response.json()
+    mgr = create_admin(access_token, role_id=role["id"])
+    operator = create_admin(access_token, role_id=3)
+    try:
+        # Invalid adjust payloads
+        both_resp = client.post(
+            f"/api/admin/by-id/{mgr['id']}/adjust-usage",
+            json={"delta_bytes": 10, "used_traffic": 10},
+            headers=auth_headers(access_token),
+        )
+        assert both_resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+        empty_resp = client.post(
+            f"/api/admin/by-id/{mgr['id']}/adjust-usage",
+            json={},
+            headers=auth_headers(access_token),
+        )
+        assert empty_resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+        # Non-owner cannot adjust their own used_traffic
+        mgr_token = _login(mgr["username"], mgr["password"])
+        self_adjust = client.post(
+            f"/api/admin/by-id/{mgr['id']}/adjust-usage",
+            json={"used_traffic": 0},
+            headers=auth_headers(mgr_token),
+        )
+        assert self_adjust.status_code == status.HTTP_403_FORBIDDEN
+
+        self_put = client.put(
+            f"/api/admin/by-id/{mgr['id']}",
+            json={"used_traffic": 0},
+            headers=auth_headers(mgr_token),
+        )
+        assert self_put.status_code == status.HTTP_403_FORBIDDEN
+
+        # Operator without admins.update is forbidden
+        op_token = _login(operator["username"], operator["password"])
+        op_adjust = client.post(
+            f"/api/admin/by-id/{mgr['id']}/adjust-usage",
+            json={"delta_bytes": 100},
+            headers=auth_headers(op_token),
+        )
+        assert op_adjust.status_code == status.HTTP_403_FORBIDDEN
+    finally:
+        delete_admin(access_token, mgr["username"])
+        delete_admin(access_token, operator["username"])
+        client.delete(f"/api/admin-role/{role['id']}", headers=auth_headers(access_token))

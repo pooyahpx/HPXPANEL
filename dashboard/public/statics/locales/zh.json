@@ -831,7 +831,26 @@
       "traffic": "监控管理员使用情况",
       "no_traffic": "没有使用情况数据"
     },
-    "disabled": "??"
+    "disabled": "??",
+    "usedTrafficInput": "已用流量",
+    "adjustUsage": "调整已用流量",
+    "adjustUsageTitle": "调整管理员已用流量",
+    "adjustUsageDescription": "手动增加、减少或设置该管理员的已用流量（例如用于外部 mother 配置产生的流量）。",
+    "usedTrafficLabel": "已用",
+    "limitLabel": "总额度",
+    "remainingLabel": "剩余",
+    "adjustUsageModeDelta": "增加 / 减少 (±)",
+    "adjustUsageModeExact": "设精确值 (=)",
+    "adjustUsageAdd": "增加已用",
+    "adjustUsageSubtract": "减少已用",
+    "adjustUsageExactHint": "输入该管理员的精确总已用流量（GB）。",
+    "adjustUsagePreviewUsed": "新已用流量",
+    "adjustUsagePreviewRemaining": "新剩余流量",
+    "adjustUsageWillLimit": "达到或超过限额将把此管理员状态更改为受限。",
+    "adjustUsageWillActivate": "将使用量降至限额以下将恢复此管理员为活跃状态。",
+    "adjustUsageApply": "应用更改",
+    "adjustUsageSuccess": "已将「{{name}}」的已用流量更新为 {{used}}",
+    "adjustUsageFailed": "调整「{{name}}」的已用流量失败"
   },
   "apiKeys": {
     "title": "API 密钥",

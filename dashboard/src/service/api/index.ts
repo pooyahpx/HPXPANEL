@@ -4892,6 +4892,17 @@ export type AdminModifySubTemplate = string | null
 
 export type AdminModifyDataLimit = number | null
 
+export type AdminModifyUsedTraffic = number | null
+
+export type AdminUsageAdjustDeltaBytes = number | null
+
+export type AdminUsageAdjustUsedTraffic = number | null
+
+export interface AdminUsageAdjust {
+  delta_bytes?: AdminUsageAdjustDeltaBytes
+  used_traffic?: AdminUsageAdjustUsedTraffic
+}
+
 export type AdminModifyStatus = 'active' | 'disabled' | null
 
 export type AdminModifyDiscordWebhook = string | null
@@ -4906,6 +4917,7 @@ export interface AdminModify {
   discord_webhook?: AdminModifyDiscordWebhook
   status?: AdminModifyStatus
   data_limit?: AdminModifyDataLimit
+  used_traffic?: AdminModifyUsedTraffic
   create_budget_enabled?: boolean | null
   create_budget_toman?: number | null
   create_budget_price_per_gb?: number | null
@@ -6704,6 +6716,62 @@ export const useResetAdminUsageById = <
   mutation?: UseMutationOptions<TData, TError, { adminId: number }, TContext>
 }): UseMutationResult<TData, TError, { adminId: number }, TContext> => {
   const mutationOptions = getResetAdminUsageByIdMutationOptions(options)
+
+  return useMutation(mutationOptions)
+}
+
+/**
+ * Manually adjust an admin's used traffic by delta or exact value.
+ * @summary Adjust Admin Usage By Id
+ */
+export const adjustAdminUsageById = (adminId: number, adminUsageAdjust: BodyType<AdminUsageAdjust>, signal?: AbortSignal) => {
+  return orvalFetcher<AdminDetails>({
+    url: `/api/admin/by-id/${adminId}/adjust-usage`,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    data: adminUsageAdjust,
+    signal,
+  })
+}
+
+export const getAdjustAdminUsageByIdMutationOptions = <
+  TData = Awaited<ReturnType<typeof adjustAdminUsageById>>,
+  TError = ErrorType<Unauthorized | Forbidden | NotFound | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<TData, TError, { adminId: number; data: BodyType<AdminUsageAdjust> }, TContext>
+}) => {
+  const mutationKey = ['adjustAdminUsageById']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof adjustAdminUsageById>>, { adminId: number; data: BodyType<AdminUsageAdjust> }> = props => {
+    const { adminId, data } = props ?? {}
+
+    return adjustAdminUsageById(adminId, data)
+  }
+
+  return { mutationFn, ...mutationOptions } as UseMutationOptions<TData, TError, { adminId: number; data: BodyType<AdminUsageAdjust> }, TContext>
+}
+
+export type AdjustAdminUsageByIdMutationResult = NonNullable<Awaited<ReturnType<typeof adjustAdminUsageById>>>
+
+export type AdjustAdminUsageByIdMutationError = ErrorType<Unauthorized | Forbidden | NotFound | HTTPValidationError>
+
+/**
+ * @summary Adjust Admin Usage By Id
+ */
+export const useAdjustAdminUsageById = <
+  TData = Awaited<ReturnType<typeof adjustAdminUsageById>>,
+  TError = ErrorType<Unauthorized | Forbidden | NotFound | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<TData, TError, { adminId: number; data: BodyType<AdminUsageAdjust> }, TContext>
+}): UseMutationResult<TData, TError, { adminId: number; data: BodyType<AdminUsageAdjust> }, TContext> => {
+  const mutationOptions = getAdjustAdminUsageByIdMutationOptions(options)
 
   return useMutation(mutationOptions)
 }

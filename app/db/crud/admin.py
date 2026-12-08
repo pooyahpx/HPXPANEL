@@ -22,7 +22,6 @@ from app.db.models import (
     ReminderType,
     User,
 )
-from app.utils.admin_create_budget import normalize_price_tiers
 from app.models.admin import (
     AdminCreate,
     AdminDetails,
@@ -39,6 +38,7 @@ from app.models.admin import (
 )
 from app.models.admin_role import RoleAccess, RoleLimits
 from app.models.stats import Period, UserUsageStat, UserUsageStatsList
+from app.utils.admin_create_budget import normalize_price_tiers
 from app.utils.logger import get_logger
 
 logger = get_logger("admin-crud")
@@ -176,7 +176,7 @@ async def create_admin(db: AsyncSession, admin: AdminCreate) -> Admin:
         Admin: The created admin object.
     """
     db_admin = Admin(
-        **admin.model_dump(exclude={"password"}, exclude_none=True),
+        **admin.model_dump(exclude={"password", "used_traffic"}, exclude_none=True),
         hashed_password=await hash_password(admin.password),
     )
     db.add(db_admin)
@@ -184,6 +184,43 @@ async def create_admin(db: AsyncSession, admin: AdminCreate) -> Admin:
     await db.refresh(db_admin)
     await load_admin_attrs(db_admin)
     return db_admin
+
+
+def _recompute_admin_limit_status(db_admin: Admin) -> None:
+    """Recompute active/limited status from used_traffic vs data_limit — never touch disabled."""
+    if db_admin.status == AdminStatus.disabled:
+        return
+    should_be_limited = (
+        db_admin.data_limit is not None
+        and db_admin.data_limit > 0
+        and int(db_admin.used_traffic or 0) >= db_admin.data_limit
+    )
+    new_status = AdminStatus.limited if should_be_limited else AdminStatus.active
+    if db_admin.status != new_status:
+        db_admin.status = new_status
+        db_admin.last_status_change = datetime.now(UTC)
+
+
+async def _clear_stale_usage_reminders(
+    db: AsyncSession,
+    db_admin: Admin,
+    previous_used: int,
+    new_used: int,
+) -> None:
+    """Clear data-usage threshold reminders that are no longer reached after lowering used_traffic."""
+    if new_used >= previous_used or db_admin.id is None:
+        return
+    if not db_admin.data_limit or db_admin.data_limit <= 0 or new_used == 0:
+        await delete_admin_notification_reminders(db, db_admin.id, ReminderType.data_usage)
+        return
+    new_pct = (new_used * 100) // db_admin.data_limit
+    await db.execute(
+        delete(AdminNotificationReminder).where(
+            AdminNotificationReminder.admin_id == db_admin.id,
+            AdminNotificationReminder.type == ReminderType.data_usage,
+            AdminNotificationReminder.threshold > new_pct,
+        )
+    )
 
 
 async def update_admin(db: AsyncSession, db_admin: Admin, modified_admin: AdminModify) -> Admin:
@@ -203,17 +240,13 @@ async def update_admin(db: AsyncSession, db_admin: Admin, modified_admin: AdminM
         db_admin.last_status_change = datetime.now(UTC)
     if modified_admin.data_limit is not None:
         db_admin.data_limit = modified_admin.data_limit if modified_admin.data_limit > 0 else None
-        # Recompute limited/active based on new data_limit — never touch disabled
-        if db_admin.status != AdminStatus.disabled:
-            should_be_limited = (
-                db_admin.data_limit is not None
-                and db_admin.data_limit > 0
-                and db_admin.used_traffic >= db_admin.data_limit
-            )
-            new_status = AdminStatus.limited if should_be_limited else AdminStatus.active
-            if db_admin.status != new_status:
-                db_admin.status = new_status
-                db_admin.last_status_change = datetime.now(UTC)
+        _recompute_admin_limit_status(db_admin)
+    if modified_admin.used_traffic is not None:
+        previous_used = int(db_admin.used_traffic or 0)
+        new_used = max(0, int(modified_admin.used_traffic))
+        db_admin.used_traffic = new_used
+        await _clear_stale_usage_reminders(db, db_admin, previous_used, new_used)
+        _recompute_admin_limit_status(db_admin)
     if modified_admin.password is not None:
         db_admin.hashed_password = await hash_password(modified_admin.password)
         db_admin.password_reset_at = datetime.now(UTC)
@@ -826,6 +859,32 @@ async def reset_admin_usage(db: AsyncSession, db_admin: Admin) -> Admin:
     await db.refresh(db_admin, attribute_names=["usage_logs"])
     await load_admin_attrs(db_admin)
     return db_admin
+
+
+async def adjust_admin_usage(
+    db: AsyncSession,
+    db_admin: Admin,
+    *,
+    delta_bytes: int | None = None,
+    used_traffic: int | None = None,
+) -> tuple[Admin, int, int]:
+    """Adjust an admin's used_traffic by relative delta or set an exact value under a row lock."""
+    stmt = select(Admin).options(selectinload(Admin.role)).where(Admin.id == db_admin.id).with_for_update()
+    locked_admin = (await db.execute(stmt)).unique().scalar_one()
+    previous_used = int(locked_admin.used_traffic or 0)
+    if delta_bytes is not None:
+        new_used = max(0, previous_used + int(delta_bytes))
+    else:
+        new_used = max(0, int(used_traffic or 0))
+
+    locked_admin.used_traffic = new_used
+    await _clear_stale_usage_reminders(db, locked_admin, previous_used, new_used)
+    _recompute_admin_limit_status(locked_admin)
+
+    await db.commit()
+    await db.refresh(locked_admin)
+    await load_admin_attrs(locked_admin)
+    return locked_admin, previous_used, new_used
 
 
 async def get_admin_usages(

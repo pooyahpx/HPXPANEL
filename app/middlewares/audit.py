@@ -57,6 +57,7 @@ _NON_TARGET_SEGMENTS = {
 }
 _ACTION_SEGMENTS = {
     "activate",
+    "adjust-usage",
     "advise",
     "claim",
     "core_update",

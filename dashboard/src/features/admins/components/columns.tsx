@@ -1,6 +1,6 @@
 import { AdminDetails } from '@/service/api'
 import { ColumnDef, Row, Table } from '@tanstack/react-table'
-import { ChevronDown, MoreVertical, Pen, Power, PowerOff, RefreshCw, Trash2, Users, UserCheck, UserMinus, UserRound, UserRoundKey, UserX } from 'lucide-react'
+import { ChevronDown, Gauge, MoreVertical, Pen, Power, PowerOff, RefreshCw, Trash2, Users, UserCheck, UserMinus, UserRound, UserRoundKey, UserX } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { AdminStatusBadge } from './admin-status-badge'
@@ -15,6 +15,7 @@ interface ColumnSetupProps {
   filters: { sort?: string }
   currentAdminUsername?: string
   onEdit?: (admin: AdminDetails) => void
+  onAdjustUsage?: (admin: AdminDetails) => void
   onDelete?: (admin: AdminDetails) => void
   toggleStatus?: (admin: AdminDetails) => void
   onResetUsage?: (admin: AdminDetails) => void
@@ -69,6 +70,7 @@ export const setupColumns = ({
   filters,
   currentAdminUsername,
   onEdit,
+  onAdjustUsage,
   onDelete,
   toggleStatus,
   onResetUsage,
@@ -190,6 +192,7 @@ export const setupColumns = ({
       const isOwnerTarget = isOwner(row.original)
       const nonDestructiveActionCount =
         (onEdit ? 1 : 0) +
+        (onAdjustUsage ? 1 : 0) +
         (onResetUsage ? 1 : 0) +
         (!isOwnerTarget && toggleStatus ? 1 : 0) +
         (!isOwnerTarget && onDisableAllActiveUsers ? 1 : 0) +
@@ -219,6 +222,18 @@ export const setupColumns = ({
                 >
                   <Pen className="mr-2 h-4 w-4" />
                   {t('edit')}
+                </DropdownMenuItem>
+              )}
+              {onAdjustUsage && (
+                <DropdownMenuItem
+                  onSelect={e => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    onAdjustUsage(row.original)
+                  }}
+                >
+                  <Gauge className="mr-2 h-4 w-4" />
+                  {t('admins.adjustUsage', { defaultValue: 'Adjust Usage' })}
                 </DropdownMenuItem>
               )}
               {onResetUsage && (

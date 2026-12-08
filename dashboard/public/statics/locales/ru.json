@@ -817,7 +817,26 @@
       "traffic": "Мониторинг использования трафика администратором во времени",
       "no_traffic": "Данные о трафике отсутствуют"
     },
-    "disabled": "????????"
+    "disabled": "????????",
+    "usedTrafficInput": "Использовано трафика",
+    "adjustUsage": "Скорректировать трафик",
+    "adjustUsageTitle": "Корректировка трафика администратора",
+    "adjustUsageDescription": "Вручную добавьте, вычтите или задайте точный объём использованного трафика администратора (например, для внешних mother-конфигов).",
+    "usedTrafficLabel": "Использовано",
+    "limitLabel": "Лимит",
+    "remainingLabel": "Осталось",
+    "adjustUsageModeDelta": "Добавить / вычесть (±)",
+    "adjustUsageModeExact": "Точное значение (=)",
+    "adjustUsageAdd": "Добавить к расходу",
+    "adjustUsageSubtract": "Вычесть из расхода",
+    "adjustUsageExactHint": "Укажите точный общий объём использованного трафика в ГБ.",
+    "adjustUsagePreviewUsed": "Новый расход",
+    "adjustUsagePreviewRemaining": "Новый остаток",
+    "adjustUsageWillLimit": "Достижение или превышение лимита переведёт администратора в статус Limited.",
+    "adjustUsageWillActivate": "Снижение расхода ниже лимита вернёт администратору статус Active.",
+    "adjustUsageApply": "Применить",
+    "adjustUsageSuccess": "Использованный трафик «{{name}}» обновлён до {{used}}",
+    "adjustUsageFailed": "Не удалось изменить трафик для «{{name}}»"
   },
   "apiKeys": {
     "title": "API ключи",

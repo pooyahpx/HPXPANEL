@@ -1519,7 +1519,26 @@
       "traffic": "Monitor admin traffic usage over time",
       "no_traffic": "No traffic data available"
     },
-    "disabled": "Disabled"
+    "disabled": "Disabled",
+    "usedTrafficInput": "Used traffic",
+    "adjustUsage": "Adjust Usage",
+    "adjustUsageTitle": "Adjust Admin Usage",
+    "adjustUsageDescription": "Manually add, subtract, or set this admin’s consumed traffic (e.g. for external mother config usage).",
+    "usedTrafficLabel": "Used",
+    "limitLabel": "Limit",
+    "remainingLabel": "Remaining",
+    "adjustUsageModeDelta": "Add / Subtract (±)",
+    "adjustUsageModeExact": "Set exact used (=)",
+    "adjustUsageAdd": "Add to used",
+    "adjustUsageSubtract": "Subtract from used",
+    "adjustUsageExactHint": "Set the exact total used traffic in GB for this admin.",
+    "adjustUsagePreviewUsed": "New used traffic",
+    "adjustUsagePreviewRemaining": "New remaining",
+    "adjustUsageWillLimit": "Reaching or exceeding the limit will change this admin’s status to Limited.",
+    "adjustUsageWillActivate": "Lowering usage below the limit will restore this admin’s status to Active.",
+    "adjustUsageApply": "Apply Change",
+    "adjustUsageSuccess": "Updated «{{name}}» used traffic to {{used}}",
+    "adjustUsageFailed": "Failed to adjust used traffic for «{{name}}»"
   },
   "apiKeys": {
     "title": "API Keys",

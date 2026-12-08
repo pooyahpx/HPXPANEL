@@ -35,6 +35,7 @@ from app.models.admin import (
     AdminsResponse,
     AdminsSimpleResponse,
     AdminStatus,
+    AdminUsageAdjust,
     AdminUsageQuery,
     BulkAdminsActionResponse,
     BulkAdminSelection,
@@ -798,6 +799,47 @@ async def reset_admin_usage_by_id(
     admin: AdminDetails = Depends(require_permission("admins", "reset_usage")),
 ):
     return await admin_operator.reset_admin_usage_by_id(db, admin_id=admin_id, admin=admin)
+
+
+@router.post("/{username}/adjust-usage", response_model=AdminDetails, responses={403: responses._403, 404: responses._404})
+async def adjust_admin_usage(
+    username: str,
+    body: AdminUsageAdjust,
+    db: AsyncSession = Depends(get_db),
+    admin: AdminDetails = Depends(require_permission("admins", "update")),
+):
+    """Manually adjust an admin's used traffic by delta or exact value."""
+    return await admin_operator.adjust_admin_usage(db, username=username, adjustment=body, admin=admin)
+
+
+@router.post(
+    "/by-username/{username}/adjust-usage",
+    response_model=AdminDetails,
+    responses={403: responses._403, 404: responses._404},
+)
+async def adjust_admin_usage_by_username(
+    username: str,
+    body: AdminUsageAdjust,
+    db: AsyncSession = Depends(get_db),
+    admin: AdminDetails = Depends(require_permission("admins", "update")),
+):
+    """Manually adjust an admin's used traffic by delta or exact value."""
+    return await admin_operator.adjust_admin_usage(db, username=username, adjustment=body, admin=admin)
+
+
+@router.post(
+    "/by-id/{admin_id}/adjust-usage",
+    response_model=AdminDetails,
+    responses={403: responses._403, 404: responses._404},
+)
+async def adjust_admin_usage_by_id(
+    admin_id: int,
+    body: AdminUsageAdjust,
+    db: AsyncSession = Depends(get_db),
+    admin: AdminDetails = Depends(require_permission("admins", "update")),
+):
+    """Manually adjust an admin's used traffic by delta or exact value."""
+    return await admin_operator.adjust_admin_usage_by_id(db, admin_id=admin_id, adjustment=body, admin=admin)
 
 
 @router.post(

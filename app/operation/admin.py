@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from app import notification
 from app.db import AsyncSession
 from app.db.crud.admin import (
+    adjust_admin_usage,
     build_admin_details,
     create_admin,
     find_admins_by_telegram_id,
@@ -31,6 +32,7 @@ from app.models.admin import (
     AdminSimpleListQuery,
     AdminsResponse,
     AdminsSimpleResponse,
+    AdminUsageAdjust,
     AdminUsageQuery,
     BulkAdminsActionResponse,
     BulkAdminSelection,
@@ -127,6 +129,9 @@ class AdminOperation(BaseOperation):
             and modified_admin.status == AdminStatus.disabled
         ):
             await self.raise_error(message="You're not allowed to disable your own account.", code=403)
+
+        if not current_admin.is_owner and is_self and modified_admin.used_traffic is not None:
+            await self.raise_error(message="You're not allowed to modify your own traffic usage.", code=403)
 
         if modified_admin.telegram_id:
             existing_admins = await find_admins_by_telegram_id(
@@ -312,6 +317,47 @@ class AdminOperation(BaseOperation):
         db_admin = await self.get_validated_admin_by_id(db, admin_id)
         await self._ensure_owner_target_access(db_admin, admin)
         return await self._reset_admin_usage(db, db_admin, admin)
+
+    async def adjust_admin_usage(
+        self, db: AsyncSession, username: str, adjustment: AdminUsageAdjust, admin: AdminDetails
+    ) -> AdminDetails:
+        db_admin = await self.get_validated_admin(db, username=username)
+        await self._ensure_owner_target_access(db_admin, admin)
+        return await self._adjust_admin_usage(db, db_admin, adjustment, admin)
+
+    async def adjust_admin_usage_by_id(
+        self, db: AsyncSession, admin_id: int, adjustment: AdminUsageAdjust, admin: AdminDetails
+    ) -> AdminDetails:
+        db_admin = await self.get_validated_admin_by_id(db, admin_id)
+        await self._ensure_owner_target_access(db_admin, admin)
+        return await self._adjust_admin_usage(db, db_admin, adjustment, admin)
+
+    async def _adjust_admin_usage(
+        self, db: AsyncSession, db_admin: Admin, adjustment: AdminUsageAdjust, admin: AdminDetails
+    ) -> AdminDetails:
+        """Manually adjust an admin's used_traffic by delta or exact bytes."""
+        is_owner_target = self._is_owner_admin(db_admin)
+        is_self = admin.id is not None and db_admin.id == admin.id
+        if is_owner_target and not is_self:
+            await self.raise_error(message="Owner cannot be modified via this endpoint. Use the setup flow.", code=403)
+        if not admin.is_owner and is_self:
+            await self.raise_error(message="You're not allowed to modify your own traffic usage.", code=403)
+
+        old_users_sync_blocked = await admin_users_sync_blocked(db_admin)
+        db_admin, previous_used, new_used = await adjust_admin_usage(
+            db,
+            db_admin=db_admin,
+            delta_bytes=adjustment.delta_bytes,
+            used_traffic=adjustment.used_traffic,
+        )
+        await sync_admin_users_for_block_transition(db, db_admin, old_users_sync_blocked)
+
+        logger.info(
+            f'Admin "{db_admin.username}" usage adjusted ({previous_used} -> {new_used}) by admin "{admin.username}"'
+        )
+        adjusted_admin_details = build_admin_details(db_admin, include_loaded_metrics=True)
+        asyncio.create_task(notification.modify_admin(adjusted_admin_details, admin.username))
+        return adjusted_admin_details
 
     async def get_admin_usage(
         self, db: AsyncSession, username: str, admin: AdminDetails, query: AdminUsageQuery

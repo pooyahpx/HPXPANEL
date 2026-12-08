@@ -29,6 +29,7 @@ import { BulkActionItem, BulkActionsBar } from '@/features/users/components/bulk
 import { BulkActionAlertDialog } from '@/features/users/components/bulk-action-alert-dialog'
 import { Power, PowerOff, RefreshCw, Trash2, UserCheck, UserMinus, UserX } from 'lucide-react'
 import { hasPermission, hasScopeAll } from '@/utils/rbac'
+import AdjustAdminUsageDialog from '../dialogs/adjust-admin-usage-dialog'
 
 interface AdminFilters {
   sort?: string
@@ -228,6 +229,8 @@ export default function AdminsTable({ onEdit, onDelete, onToggleStatus, onResetU
   const [adminToDelete, setAdminToDelete] = useState<AdminDetails | null>(null)
   const [adminToToggleStatus, setAdminToToggleStatus] = useState<AdminDetails | null>(null)
   const [adminToReset, setAdminToReset] = useState<AdminDetails | null>(null)
+  const [adminToAdjustUsage, setAdminToAdjustUsage] = useState<AdminDetails | null>(null)
+  const [adjustUsageDialogOpen, setAdjustUsageDialogOpen] = useState(false)
   const [bulkUsersStatusAction, setBulkUsersStatusAction] = useState<{ admin: AdminDetails; actionType: BulkUsersActionType } | null>(null)
   const [adminToRemoveAllUsers, setAdminToRemoveAllUsers] = useState<AdminDetails | null>(null)
   const bulkDeleteAdminsMutation = useBulkDeleteAdmins()
@@ -364,6 +367,10 @@ export default function AdminsTable({ onEdit, onDelete, onToggleStatus, onResetU
   const handleResetUsersUsageClick = (admin: AdminDetails) => {
     setAdminToReset(admin)
     setResetUsersUsageDialogOpen(true)
+  }
+  const handleAdjustUsageClick = (admin: AdminDetails) => {
+    setAdminToAdjustUsage(admin)
+    setAdjustUsageDialogOpen(true)
   }
   const handleConfirmResetUsersUsage = async () => {
     if (adminToReset) {
@@ -856,6 +863,7 @@ export default function AdminsTable({ onEdit, onDelete, onToggleStatus, onResetU
     filters,
     currentAdminUsername: currentAdmin?.username,
     onEdit: canUpdateAdmins ? onEdit : undefined,
+    onAdjustUsage: canUpdateAdmins ? handleAdjustUsageClick : undefined,
     onDelete: canDeleteAdmins ? handleDeleteClick : undefined,
     toggleStatus: canUpdateAdmins ? handleStatusToggleClick : undefined,
     onResetUsage: canResetAdmins ? handleResetUsersUsageClick : undefined,
@@ -875,6 +883,7 @@ export default function AdminsTable({ onEdit, onDelete, onToggleStatus, onResetU
         columns={columns}
         data={adminsData || []}
         onEdit={canUpdateAdmins ? onEdit : undefined}
+        onAdjustUsage={canUpdateAdmins ? handleAdjustUsageClick : undefined}
         onDelete={canDeleteAdmins ? handleDeleteClick : undefined}
         onToggleStatus={canUpdateAdmins ? handleStatusToggleClick : undefined}
         onResetUsage={canResetAdmins ? handleResetUsersUsageClick : undefined}
@@ -910,6 +919,14 @@ export default function AdminsTable({ onEdit, onDelete, onToggleStatus, onResetU
           onClose={() => setResetUsersUsageDialogOpen(false)}
         />
       )}
+      <AdjustAdminUsageDialog
+        admin={adminToAdjustUsage}
+        isOpen={adjustUsageDialogOpen}
+        onClose={() => {
+          setAdjustUsageDialogOpen(false)
+          setAdminToAdjustUsage(null)
+        }}
+      />
       {bulkUsersStatusAction && (
         <BulkUsersStatusConfirmationDialog
           adminUsername={bulkUsersStatusAction.admin.username}

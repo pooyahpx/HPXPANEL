@@ -143,6 +143,7 @@ export default function AdminsPage() {
       role_id: roleId,
       status: (admin.status || (admin.is_disabled ? 'disabled' : 'active')) === 'disabled' ? 'disabled' : 'active',
       data_limit: admin.data_limit ?? null,
+      used_traffic: admin.used_traffic ?? 0,
       create_budget_enabled: admin.create_budget_enabled ?? false,
       create_budget_toman: admin.create_budget_toman ?? 0,
       create_budget_price_per_gb: admin.create_budget_price_per_gb ?? 0,

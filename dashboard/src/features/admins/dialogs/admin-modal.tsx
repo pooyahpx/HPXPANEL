@@ -70,6 +70,10 @@ const normalizeDataLimit = (value: AdminFormValuesInput['data_limit']): number =
   const normalized = normalizeOverrideValue(value)
   return normalized && normalized > 0 ? normalized : 0
 }
+const normalizeUsedTraffic = (value: AdminFormValuesInput['used_traffic']): number => {
+  const normalized = normalizeOverrideValue(value)
+  return normalized && normalized > 0 ? Math.round(normalized) : 0
+}
 const ONE_GB_IN_BYTES = 1024 * 1024 * 1024
 
 const nextCustomVariableKey = (variables: NonNullable<AdminFormValuesInput['custom_variables']>) => {
@@ -184,10 +188,13 @@ export default function AdminModal({ isDialogOpen, onOpenChange, editingAdminId,
         : dataLimitHasValue
           ? { data_limit: normalizeDataLimit(values.data_limit) }
           : {}
+      const usedTrafficChanged = !!form.formState.dirtyFields.used_traffic
+      const usedTrafficPayload = editingAdmin && usedTrafficChanged ? { used_traffic: normalizeUsedTraffic(values.used_traffic) } : {}
       const editData = {
         password: values.password || undefined,
         ...(form.formState.dirtyFields.status ? { status: values.status || 'active' } : {}),
         ...dataLimitPayload,
+        ...usedTrafficPayload,
         discord_webhook: values.discord_webhook,
         sub_domain: values.sub_domain,
         sub_template: values.sub_template,
@@ -288,6 +295,7 @@ export default function AdminModal({ isDialogOpen, onOpenChange, editingAdminId,
         'role_id',
         'status',
         'data_limit',
+        'used_traffic',
         'discord_webhook',
         'sub_domain',
         'sub_template',
@@ -435,6 +443,7 @@ export default function AdminModal({ isDialogOpen, onOpenChange, editingAdminId,
                   )}
                 />
                 <AdminDataLimitField form={form} />
+                {editingAdmin && <AdminUsedTrafficField form={form} />}
               </div>
 
               {/* Advanced settings: collapsed by default */}
@@ -896,6 +905,51 @@ function AdminDataLimitField({ form }: { form: AdminForm }) {
               </div>
             </FormControl>
             {numericValue != null && numericValue > 0 && numericValue < ONE_GB_IN_BYTES && (
+              <p dir="ltr" className="text-muted-foreground mt-1 w-full text-end text-[11px]">
+                {formatBytes(numericValue)}
+              </p>
+            )}
+            <FormMessage />
+          </FormItem>
+        )
+      }}
+    />
+  )
+}
+
+function AdminUsedTrafficField({ form }: { form: AdminForm }) {
+  const { t } = useTranslation()
+
+  return (
+    <FormField
+      control={form.control}
+      name="used_traffic"
+      render={({ field }) => {
+        const numericValue = typeof field.value === 'number' ? field.value : 0
+        return (
+          <FormItem className="relative">
+            <FormLabel>{t('admins.usedTrafficInput', { defaultValue: 'Used traffic' })}</FormLabel>
+            <FormControl>
+              <div className="relative">
+                <DecimalInput
+                  placeholder="0"
+                  value={bytesToFormGigabytes(numericValue)}
+                  zeroValue={0}
+                  keepZeroOnBlur
+                  onValueChange={value => {
+                    if (value == null) {
+                      field.onChange(0)
+                      return
+                    }
+                    field.onChange(gbToBytes(value) ?? 0)
+                  }}
+                  emptyValue={0}
+                  className="pr-10"
+                />
+                <span className="text-muted-foreground pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs font-medium">{t('userDialog.gb', { defaultValue: 'GB' })}</span>
+              </div>
+            </FormControl>
+            {numericValue > 0 && numericValue < ONE_GB_IN_BYTES && (
               <p dir="ltr" className="text-muted-foreground mt-1 w-full text-end text-[11px]">
                 {formatBytes(numericValue)}
               </p>

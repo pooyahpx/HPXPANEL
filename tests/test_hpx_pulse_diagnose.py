@@ -1,7 +1,7 @@
 """Panel-side Pulse diagnose checklist."""
 
-from types import SimpleNamespace
 from datetime import UTC, datetime as dt, timedelta as td
+from types import SimpleNamespace
 
 from app.db.models import HpxPulseStatus
 from app.services.hpx_pulse.diagnose import diagnose_pulse_record, diagnose_summary

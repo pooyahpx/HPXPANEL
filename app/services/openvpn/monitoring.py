@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from PasarGuardNodeBridge import NodeAPIError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,7 +20,6 @@ from app.models.openvpn_ops import OpenVPNHealthCheck, OpenVPNNodeMonitoringResp
 from app.models.proxy import OpenVPNSettings, ProxyTable
 from app.node import node_manager
 from app.utils.openvpn_core import openvpn_ca_key_missing, openvpn_pki_ready
-from PasarGuardNodeBridge import NodeAPIError
 
 
 def _normalize_online_stats(stats) -> dict[str, int]:

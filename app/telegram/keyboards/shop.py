@@ -44,6 +44,8 @@ class ShopAction(str, Enum):
     clear_discount = "cdsc"
     my_orders = "orders"
     usage = "usage"
+    my_configs = "cfgs"
+    resend_config = "rcfg"
     lang = "lang"
     support = "support"
     test = "test"
@@ -110,7 +112,12 @@ class ShopHomeKeyboard(InlineKeyboardBuilder):
             callback_data=cb(action=ShopAction.usage),
             style=ButtonStyle.PRIMARY,
         )
-        rows.append(1)
+        self.button(
+            text=t(lang, "btn_my_configs"),
+            callback_data=cb(action=ShopAction.my_configs),
+            style=ButtonStyle.SUCCESS,
+        )
+        rows.append(2)
         if show_test:
             self.button(
                 text=t(lang, "btn_test"),
@@ -149,6 +156,25 @@ class ShopBackKeyboard(InlineKeyboardBuilder):
             callback_data=ShopKeyboardCallback(action=ShopAction.home),
         )
         self.adjust(1)
+
+
+class ShopActiveConfigsKeyboard(InlineKeyboardBuilder):
+    """Buyer picks which active account config to receive again."""
+
+    def __init__(self, lang: str, accounts: list, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        cb = ShopKeyboardCallback
+        for user in accounts:
+            label = f"🔑 {user.username}"
+            if len(label) > 48:
+                label = label[:45] + "…"
+            self.button(text=label, callback_data=cb(action=ShopAction.resend_config, user_id=int(user.id)))
+        self.button(text=t(lang, "btn_back"), callback_data=cb(action=ShopAction.home))
+        n = len(accounts)
+        if n:
+            self.adjust(*([1] * n), 1)
+        else:
+            self.adjust(1)
 
 
 class ForceJoinKeyboard(InlineKeyboardBuilder):

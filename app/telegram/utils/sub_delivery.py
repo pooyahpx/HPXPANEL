@@ -7,9 +7,9 @@ import hashlib
 import json
 from urllib.parse import urlparse
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from sqlalchemy import select
 
 from app.db.crud.shop import (
     get_owner_admin,
@@ -196,8 +196,8 @@ def _reason_label(lang: str, reason: str) -> str:
 
 async def resolve_current_sub_origin() -> str:
     """Public subscription URL origin currently used for generated links."""
-    from app.utils.helpers import resolve_panel_base_url, resolve_subscription_url_prefix
     from app.settings import subscription_settings
+    from app.utils.helpers import resolve_panel_base_url, resolve_subscription_url_prefix
 
     settings = await subscription_settings()
     panel_base = await resolve_panel_base_url()
@@ -325,7 +325,6 @@ async def scan_all_telegram_subs() -> int:
 
 async def backfill_sub_deliveries_from_orders(db: AsyncSession) -> int:
     """Create delivery records for approved orders / test users missing one (no notifications)."""
-    from app.db.models import ShopOrderStatus
 
     created = 0
     stmt = (

@@ -10,7 +10,7 @@ from app.db.models import NodeStatus
 from app.models.admin import AdminDetails
 from app.models.node import NodeListQuery, NodeResponse
 from app.models.system import WorkerHealth, WorkersHealth
-from app.models.user import UserListQuery, UserNotificationResponse
+from app.models.user import UserNotificationResponse
 from app.nats import is_nats_enabled
 from app.nats.node_rpc import node_nats_client
 from app.nats.scheduler_rpc import scheduler_nats_client

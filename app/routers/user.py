@@ -35,6 +35,7 @@ from app.models.user import (
     UserSubscriptionUpdateChart,
     UserSubscriptionUpdateList,
     UsersUsageQuery,
+    UserUsageAdjust,
     UserUsageQuery,
 )
 from app.operation import OperatorType
@@ -261,6 +262,51 @@ async def reset_user_data_usage_by_id(
     admin: AdminDetails = Depends(require_permission("users", "reset_usage")),
 ):
     return await user_operator.reset_user_data_usage_by_id(db, user_id=user_id, admin=admin)
+
+
+@router.post(
+    "/{username}/adjust-usage",
+    response_model=UserResponse,
+    responses={403: responses._403, 404: responses._404},
+)
+async def adjust_user_data_usage(
+    username: str,
+    body: UserUsageAdjust,
+    db: AsyncSession = Depends(get_db),
+    admin: AdminDetails = Depends(require_permission("users", "update")),
+):
+    """Manually adjust a user's used traffic by delta or exact value."""
+    return await user_operator.adjust_user_data_usage(db, username=username, adjustment=body, admin=admin)
+
+
+@router.post(
+    "/by-username/{username}/adjust-usage",
+    response_model=UserResponse,
+    responses={403: responses._403, 404: responses._404},
+)
+async def adjust_user_data_usage_by_username(
+    username: str,
+    body: UserUsageAdjust,
+    db: AsyncSession = Depends(get_db),
+    admin: AdminDetails = Depends(require_permission("users", "update")),
+):
+    """Manually adjust a user's used traffic by delta or exact value."""
+    return await user_operator.adjust_user_data_usage(db, username=username, adjustment=body, admin=admin)
+
+
+@router.post(
+    "/by-id/{user_id}/adjust-usage",
+    response_model=UserResponse,
+    responses={403: responses._403, 404: responses._404},
+)
+async def adjust_user_data_usage_by_id(
+    user_id: int,
+    body: UserUsageAdjust,
+    db: AsyncSession = Depends(get_db),
+    admin: AdminDetails = Depends(require_permission("users", "update")),
+):
+    """Manually adjust a user's used traffic by delta or exact value."""
+    return await user_operator.adjust_user_data_usage_by_id(db, user_id=user_id, adjustment=body, admin=admin)
 
 
 @router.post(

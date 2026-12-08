@@ -1,3 +1,4 @@
+import config
 from app.db import AsyncSession
 from app.models.admin import AdminDetails
 from app.models.copilot import (
@@ -11,7 +12,6 @@ from app.operation import BaseOperation
 from app.services.copilot import run_copilot_chat
 from app.services.copilot.llm import CopilotNotConfiguredError, CopilotProviderError
 from app.services.copilot.settings_store import copilot_env_is_writable, masked_api_key, persist_copilot_settings
-import config
 
 
 class CopilotOperation(BaseOperation):

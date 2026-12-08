@@ -3288,7 +3288,8 @@
     "createError": "Не удалось создать пользователя «{{name}}»",
     "selectStatus": "Выберите статус",
     "selectedTemplates": "Выбрано шаблонов: {{count}}",
-    "proxySettings.openvpnManaged": "OpenVPN client certificates are generated automatically when the user is assigned to an OpenVPN group. Use the download button in the user list or the QR modal for OpenVPN Connect."
+    "proxySettings.openvpnManaged": "OpenVPN client certificates are generated automatically when the user is assigned to an OpenVPN group. Use the download button in the user list or the QR modal for OpenVPN Connect.",
+    "adjustUsage": "Изменить трафик"
   },
   "userSettings": {
     "subscriptionUrlCopied": "URL подписки скопирован в буфер обмена"
@@ -3411,7 +3412,24 @@
       "title": "Трафик по путям",
       "hint": "Доля трафика по узлам",
       "mostUsed": "Чаще всего"
-    }
+    },
+    "adjustUsageTitle": "Изменить трафик пользователя",
+    "adjustUsageDescription": "Вручную добавьте, вычтите или задайте точный израсходованный трафик пользователя.",
+    "usedTrafficLabel": "Использовано",
+    "limitLabel": "Лимит",
+    "remainingLabel": "Осталось",
+    "adjustUsageModeDelta": "Добавить / Вычесть (±)",
+    "adjustUsageModeExact": "Задать точное (=)",
+    "adjustUsageAdd": "Добавить к расходу",
+    "adjustUsageSubtract": "Вычесть из расхода",
+    "adjustUsageExactHint": "Укажите точный объём израсходованного трафика в ГБ.",
+    "adjustUsagePreviewUsed": "Новый расход",
+    "adjustUsagePreviewRemaining": "Новый остаток",
+    "adjustUsageWillLimit": "Достижение лимита переведёт пользователя в статус Ограничен.",
+    "adjustUsageWillActivate": "Снижение ниже лимита вернёт пользователя в статус Активен.",
+    "adjustUsageApply": "Применить",
+    "adjustUsageSuccess": "Использованный трафик «{{name}}» обновлён до {{used}}",
+    "adjustUsageFailed": "Не удалось изменить трафик для «{{name}}»"
   },
   "topConfigs": {
     "title": "Самые используемые конфиги",

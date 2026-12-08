@@ -12,13 +12,19 @@ from app.db.models import CoreType
 from app.models.admin import AdminDetails
 from app.models.group import GroupCreate
 from app.models.host import CreateHost
-from app.models.openvpn_ops import OpenVPNHealthCheck, OpenVPNNodeMonitoringResponse, OpenVPNOnboardingRequest, OpenVPNOnboardingResponse
+from app.models.openvpn_ops import (
+    OpenVPNHealthCheck,
+    OpenVPNNodeMonitoringResponse,
+    OpenVPNOnboardingRequest,
+    OpenVPNOnboardingResponse,
+)
 from app.models.user import UserCreate
 from app.operation import BaseOperation
 from app.operation.host import HostOperation
 from app.operation.user import UserOperation
 from app.services.openvpn.monitoring import build_node_openvpn_monitoring, build_openvpn_health
 from app.utils.openvpn_core import openvpn_pki_ready
+
 
 def _slug_username(value: str) -> str:
     cleaned = re.sub(r"[^a-zA-Z0-9_]+", "_", value.strip().lower()).strip("_")

@@ -16,13 +16,13 @@ from app.models.system import (
     WorkerHealth,
     WorkersHealth,
 )
-from app.utils.check_host_geo import lookup_check_host_ip
 from app.nats import is_nats_enabled
 from app.nats.node_rpc import node_nats_client
 from app.nats.scheduler_rpc import scheduler_nats_client
 from app.operation import OperatorType
 from app.operation.system import SystemOperation
 from app.utils import responses
+from app.utils.check_host_geo import lookup_check_host_ip
 
 from .authentication import require_permission
 

@@ -116,6 +116,7 @@ class UserCreate(UserWithValidator):
 class UserModify(UserWithValidator):
     username: str | None = Field(default=None)
     usage_coefficient: float | None = Field(default=None, gt=0)
+    used_traffic: int | None = Field(default=None, ge=0)
     status: UserStatus | None = Field(default=None)
     proxy_settings: ProxyTable | None = Field(default=None)
     group_ids: list[int] | None = Field(default=None)
@@ -138,6 +139,21 @@ class UserModify(UserWithValidator):
     @classmethod
     def group_ids_validator(cls, v):
         return ListValidator.nullable_list(v, "group")
+
+
+class UserUsageAdjust(BaseModel):
+    """Adjust a user's used_traffic by delta_bytes or set an exact used_traffic."""
+
+    delta_bytes: int | None = None
+    used_traffic: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def validate_mode(self):
+        has_delta = self.delta_bytes is not None
+        has_exact = self.used_traffic is not None
+        if has_delta == has_exact:
+            raise ValueError("Provide exactly one of delta_bytes or used_traffic")
+        return self
 
 
 class UserStatusToggle(BaseModel):

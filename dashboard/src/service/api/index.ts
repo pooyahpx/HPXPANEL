@@ -1132,6 +1132,7 @@ export interface UserModify {
   expire?: UserModifyExpire
   /** data_limit can be 0 or greater */
   data_limit?: UserModifyDataLimit
+  used_traffic?: number | null
   /** Traffic usage multiplier. Example: 20GB × 10 ≈ 2GB real traffic. */
   usage_coefficient?: number | null
   data_limit_reset_strategy?: UserModifyDataLimitResetStrategy
@@ -14758,6 +14759,67 @@ export const useResetUserDataUsageById = <
   mutation?: UseMutationOptions<TData, TError, { userId: number }, TContext>
 }): UseMutationResult<TData, TError, { userId: number }, TContext> => {
   const mutationOptions = getResetUserDataUsageByIdMutationOptions(options)
+
+  return useMutation(mutationOptions)
+}
+
+export interface UserUsageAdjust {
+  delta_bytes?: number | null
+  used_traffic?: number | null
+}
+
+/**
+ * Manually adjust a user's used traffic by delta or exact value.
+ * @summary Adjust User Data Usage By Id
+ */
+export const adjustUserDataUsageById = (userId: number, userUsageAdjust: BodyType<UserUsageAdjust>, signal?: AbortSignal) => {
+  return orvalFetcher<UserResponse>({
+    url: `/api/user/by-id/${userId}/adjust-usage`,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    data: userUsageAdjust,
+    signal,
+  })
+}
+
+export const getAdjustUserDataUsageByIdMutationOptions = <
+  TData = Awaited<ReturnType<typeof adjustUserDataUsageById>>,
+  TError = ErrorType<Unauthorized | Forbidden | NotFound | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<TData, TError, { userId: number; data: BodyType<UserUsageAdjust> }, TContext>
+}) => {
+  const mutationKey = ['adjustUserDataUsageById']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof adjustUserDataUsageById>>, { userId: number; data: BodyType<UserUsageAdjust> }> = props => {
+    const { userId, data } = props ?? {}
+
+    return adjustUserDataUsageById(userId, data)
+  }
+
+  return { mutationFn, ...mutationOptions } as UseMutationOptions<TData, TError, { userId: number; data: BodyType<UserUsageAdjust> }, TContext>
+}
+
+export type AdjustUserDataUsageByIdMutationResult = NonNullable<Awaited<ReturnType<typeof adjustUserDataUsageById>>>
+
+export type AdjustUserDataUsageByIdMutationError = ErrorType<Unauthorized | Forbidden | NotFound | HTTPValidationError>
+
+/**
+ * @summary Adjust User Data Usage By Id
+ */
+export const useAdjustUserDataUsageById = <
+  TData = Awaited<ReturnType<typeof adjustUserDataUsageById>>,
+  TError = ErrorType<Unauthorized | Forbidden | NotFound | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<TData, TError, { userId: number; data: BodyType<UserUsageAdjust> }, TContext>
+}): UseMutationResult<TData, TError, { userId: number; data: BodyType<UserUsageAdjust> }, TContext> => {
+  const mutationOptions = getAdjustUserDataUsageByIdMutationOptions(options)
 
   return useMutation(mutationOptions)
 }

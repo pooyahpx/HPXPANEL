@@ -9,7 +9,7 @@ from dataclasses import dataclass
 import aiohttp
 
 _CACHE_TTL_SECONDS = 6 * 60 * 60
-_cache: dict[str, tuple[float, "CheckHostIpInfo"]] = {}
+_cache: dict[str, tuple[float, CheckHostIpInfo]] = {}
 
 _COUNTRY_ROW_RE = re.compile(
     r"Country</td>\s*<td[^>]*>.*?<strong>([^<]+)</strong>\s*\(([A-Z]{2})\)",

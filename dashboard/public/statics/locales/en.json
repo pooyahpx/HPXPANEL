@@ -2792,7 +2792,8 @@
     "editError": "Failed to update user «{{name}}»",
     "createError": "Failed to create user «{{name}}»",
     "selectStatus": "Select status",
-    "selectedTemplates": "{{count}} Template(s) selected"
+    "selectedTemplates": "{{count}} Template(s) selected",
+    "adjustUsage": "Adjust Usage"
   },
   "userSettings": {
     "subscriptionUrlCopied": "Subscription URL copied to clipboard"
@@ -4471,7 +4472,24 @@
       "title": "Traffic by path",
       "hint": "Share of traffic per node",
       "mostUsed": "Most used"
-    }
+    },
+    "adjustUsageTitle": "Adjust User Usage",
+    "adjustUsageDescription": "Manually add, subtract, or set this user’s consumed traffic.",
+    "usedTrafficLabel": "Used",
+    "limitLabel": "Limit",
+    "remainingLabel": "Remaining",
+    "adjustUsageModeDelta": "Add / Subtract (±)",
+    "adjustUsageModeExact": "Set exact used (=)",
+    "adjustUsageAdd": "Add to used",
+    "adjustUsageSubtract": "Subtract from used",
+    "adjustUsageExactHint": "Set the exact total used traffic in GB for this user.",
+    "adjustUsagePreviewUsed": "New used traffic",
+    "adjustUsagePreviewRemaining": "New remaining",
+    "adjustUsageWillLimit": "Reaching or exceeding the limit will change this user’s status to Limited.",
+    "adjustUsageWillActivate": "Lowering usage below the limit will restore this user’s status to Active.",
+    "adjustUsageApply": "Apply Change",
+    "adjustUsageSuccess": "Updated «{{name}}» used traffic to {{used}}",
+    "adjustUsageFailed": "Failed to adjust used traffic for «{{name}}»"
   },
   "topConfigs": {
     "title": "Most used configs",

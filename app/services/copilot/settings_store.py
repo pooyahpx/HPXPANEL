@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import os
 
-from copilot_env_store import copilot_env_path, mask_secret, update_copilot_env
 import config
 from config import CopilotSettings, refresh_copilot_settings
+from copilot_env_store import copilot_env_path, mask_secret, update_copilot_env
 
 
 def build_copilot_env_patch(

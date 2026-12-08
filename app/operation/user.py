@@ -24,6 +24,7 @@ from app.db.crud.bulk import (
 from app.db.crud.hwid import get_user_hwid_count
 from app.db.crud.node import get_node_names
 from app.db.crud.user import (
+    adjust_user_usage,
     attach_user_group_quotas,
     attach_users_group_quotas,
     build_revoked_proxy_settings,
@@ -100,6 +101,7 @@ from app.models.user import (
     UserSubscriptionUpdateChartSegment,
     UserSubscriptionUpdateList,
     UsersUsageQuery,
+    UserUsageAdjust,
     UserUsageQuery,
 )
 from app.node.sync import remove_user as sync_remove_user, sync_user, sync_users
@@ -1606,6 +1608,43 @@ class UserOperation(BaseOperation):
     async def reset_user_data_usage_by_id(self, db: AsyncSession, user_id: int, admin: AdminDetails):
         db_user = await self.get_validated_user_by_id(db, user_id, admin, scope_action="update")
         return await self._reset_user_data_usage(db, db_user, admin)
+
+    async def _adjust_user_data_usage(
+        self,
+        db: AsyncSession,
+        db_user: User,
+        adjustment: UserUsageAdjust,
+        admin: AdminDetails,
+    ) -> UserResponse:
+        old_status = db_user.status
+        db_user, previous_used, new_used = await adjust_user_usage(
+            db,
+            db_user=db_user,
+            delta_bytes=adjustment.delta_bytes,
+            used_traffic=adjustment.used_traffic,
+        )
+        user = await self.update_user(db_user)
+
+        if user.status != old_status:
+            asyncio.create_task(notification.user_status_change(user, admin))
+        asyncio.create_task(notification.modify_user(user, admin))
+
+        logger.info(
+            f'User "{db_user.username}" usage adjusted ({previous_used} -> {new_used}) by admin "{admin.username}"'
+        )
+        return user
+
+    async def adjust_user_data_usage(
+        self, db: AsyncSession, username: str, adjustment: UserUsageAdjust, admin: AdminDetails
+    ) -> UserResponse:
+        db_user = await self.get_validated_user(db, username, admin, scope_action="update")
+        return await self._adjust_user_data_usage(db, db_user, adjustment, admin)
+
+    async def adjust_user_data_usage_by_id(
+        self, db: AsyncSession, user_id: int, adjustment: UserUsageAdjust, admin: AdminDetails
+    ) -> UserResponse:
+        db_user = await self.get_validated_user_by_id(db, user_id, admin, scope_action="update")
+        return await self._adjust_user_data_usage(db, db_user, adjustment, admin)
 
     async def bulk_reset_user_data_usage(
         self, db: AsyncSession, bulk_users: BulkUsersSelection, admin: AdminDetails

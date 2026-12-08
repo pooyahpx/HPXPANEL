@@ -1,11 +1,14 @@
-import pytest
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
+
+import pytest
 from sqlalchemy import select
-from app.db.models import Admin, AdminNotificationReminder, AdminRole, ReminderType
+
 from app.db.crud.admin import bulk_create_admin_notification_reminders
+from app.db.models import Admin, AdminNotificationReminder, AdminRole, ReminderType
 from app.jobs.review_admins import _send_usage_limit_warning_notifications
 from tests.api import TestSession, engine
-from unittest.mock import AsyncMock, MagicMock, patch
+
 
 @pytest.fixture(autouse=True)
 async def setup_database():
@@ -160,7 +163,6 @@ async def test_send_usage_limit_warning_notifications_failure_handling(
         async def side_effect(admin_model, usage_percentage, threshold):
             if admin_model.id == admin_fail.id:
                 raise RuntimeError("Network failure")
-            return
 
         mock_notification.admin_usage_limit_reached = AsyncMock(side_effect=side_effect)
 

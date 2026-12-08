@@ -4272,7 +4272,8 @@
     "editError": "خطا در ویرایش کاربر «{{name}}»",
     "createError": "خطا در ایجاد کاربر «{{name}}»",
     "selectStatus": "انتخاب وضعیت",
-    "selectedTemplates": "{{count}} قالب انتخاب شده"
+    "selectedTemplates": "{{count}} قالب انتخاب شده",
+    "adjustUsage": "تغییر حجم مصرف‌شده"
   },
   "userSettings": {
     "subscriptionUrlCopied": "لینک اشتراک در کلیپ‌بورد کپی شد"
@@ -4380,7 +4381,24 @@
       "title": "ترافیک بر اساس مسیر",
       "hint": "سهم ترافیک هر نود",
       "mostUsed": "بیشترین مصرف"
-    }
+    },
+    "adjustUsageTitle": "تغییر حجم مصرف‌شده کاربر",
+    "adjustUsageDescription": "میزان ترافیک مصرف‌شده این کاربر را به‌صورت دستی کم، زیاد یا روی مقدار دلخواه تنظیم کنید.",
+    "usedTrafficLabel": "مصرف‌شده",
+    "limitLabel": "سقف حجم",
+    "remainingLabel": "باقیمانده",
+    "adjustUsageModeDelta": "کم / زیاد کردن (±)",
+    "adjustUsageModeExact": "تنظیم مقدار دقیق (=)",
+    "adjustUsageAdd": "افزایش مصرف (کسر حجم)",
+    "adjustUsageSubtract": "کاهش مصرف (برگشت حجم)",
+    "adjustUsageExactHint": "مقدار دقیق کل ترافیک مصرف‌شده این کاربر را به گیگابایت وارد کنید.",
+    "adjustUsagePreviewUsed": "مصرف جدید",
+    "adjustUsagePreviewRemaining": "باقیمانده جدید",
+    "adjustUsageWillLimit": "رسیدن به سقف حجم یا عبور از آن وضعیت این کاربر را به محدود (Limited) تغییر می‌دهد.",
+    "adjustUsageWillActivate": "کاهش مصرف به کمتر از سقف حجم وضعیت این کاربر را دوباره فعال (Active) می‌کند.",
+    "adjustUsageApply": "اعمال تغییر",
+    "adjustUsageSuccess": "حجم مصرف‌شده «{{name}}» به {{used}} تغییر کرد",
+    "adjustUsageFailed": "تغییر حجم مصرف‌شده «{{name}}» ناموفق بود"
   },
   "topConfigs": {
     "title": "پرکاربردترین کانفیگ‌ها",

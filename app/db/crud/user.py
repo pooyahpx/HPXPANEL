@@ -1187,6 +1187,14 @@ async def modify_user(
             else:
                 db_user.status = UserStatus.limited
 
+    if modify.used_traffic is not None:
+        previous_used = int(db_user.used_traffic or 0)
+        new_used = max(0, int(modify.used_traffic))
+        db_user.used_traffic = new_used
+        if new_used < previous_used:
+            remove_usage_reminder = True
+        _recompute_user_limit_status(db_user)
+
     if modify.note is not None:
         db_user.note = modify.note or None
 
@@ -1261,6 +1269,50 @@ async def clear_user_node_usages(db: AsyncSession, user_id: int, *, before: date
     if before is not None:
         stmt = stmt.where(NodeUserUsage.created_at <= before)
     await db.execute(stmt)
+
+
+def _recompute_user_limit_status(db_user: User) -> None:
+    """Recompute active/limited status from used_traffic vs data_limit without touching disabled/expired/on_hold."""
+    if db_user.status in (UserStatus.disabled, UserStatus.expired, UserStatus.on_hold):
+        return
+    should_be_limited = (
+        db_user.data_limit is not None
+        and db_user.data_limit > 0
+        and int(db_user.used_traffic or 0) >= db_user.data_limit
+    )
+    new_status = UserStatus.limited if should_be_limited else UserStatus.active
+    if db_user.status != new_status:
+        db_user.status = new_status
+        db_user.last_status_change = datetime.now(UTC)
+
+
+async def adjust_user_usage(
+    db: AsyncSession,
+    db_user: User,
+    *,
+    delta_bytes: int | None = None,
+    used_traffic: int | None = None,
+) -> tuple[User, int, int]:
+    """Adjust a user's used_traffic by relative delta or set an exact value under a row lock."""
+    stmt = select(User).where(User.id == db_user.id).with_for_update()
+    locked_user = (await db.execute(stmt)).unique().scalar_one()
+    previous_used = int(locked_user.used_traffic or 0)
+    if delta_bytes is not None:
+        new_used = max(0, previous_used + int(delta_bytes))
+    else:
+        new_used = max(0, int(used_traffic or 0))
+
+    locked_user.used_traffic = new_used
+    locked_user.edit_at = datetime.now(UTC)
+    _recompute_user_limit_status(locked_user)
+
+    if new_used < previous_used:
+        threshold = 0 if new_used == 0 or not locked_user.data_limit else locked_user.usage_percentage
+        await delete_user_passed_notification_reminders(db, locked_user.id, ReminderType.data_usage, threshold)
+
+    await db.commit()
+    await refresh_and_load_user(db, locked_user)
+    return locked_user, previous_used, new_used
 
 
 async def reset_user_data_usage(

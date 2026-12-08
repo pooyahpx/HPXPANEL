@@ -7,6 +7,7 @@ from typing import Any
 
 import aiohttp
 
+import config
 from app.models.admin import AdminDetails
 from app.models.copilot import CopilotMessage
 from app.services.copilot.context import build_panel_snapshot
@@ -16,7 +17,6 @@ from app.services.copilot.reply_sanitize import (
     user_confirmed_import,
 )
 from app.services.copilot.tools import TOOL_DEFINITIONS, execute_tool, tool_result_content
-import config
 
 logger = logging.getLogger(__name__)
 

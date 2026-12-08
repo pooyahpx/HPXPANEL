@@ -127,7 +127,7 @@ async def process_node_health_check(db_node: Node, node: PasarGuardNode):
         if health == Health.HEALTHY and db_node.status == NodeStatus.connected:
             try:
                 node_version, core_version = await node.get_versions()
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.debug(f"[{db_node.name}] version refresh skipped: {exc}")
                 return
             if (node_version and node_version != (db_node.node_version or "")) or (

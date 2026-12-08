@@ -20,8 +20,9 @@ def test_mobile_intent_prefers_balance_stealth():
 
 
 def test_tcp_extreme_profile_mss_1000():
-    from app.services.hpx_pulse.tunnel_render import render_for_side
     from types import SimpleNamespace
+
+    from app.services.hpx_pulse.tunnel_render import render_for_side
 
     pulse = SimpleNamespace(
         profile_id="pulse-reverse-tcp-stealth-mtu-extreme",

@@ -5,7 +5,7 @@ import useDirDetection from '@/hooks/use-dir-detection'
 import { type UseEditFormValues } from '@/features/users/forms/user-form'
 import { getUserById, setUserDisabledById, useActiveNextPlanById, useGetCurrentAdmin, useRemoveUserById, useResetUserDataUsageById, useRevokeUserSubscriptionById, UserResponse, UsersResponse } from '@/service/api'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Cat, Check, Copy, Download, EllipsisVertical, Fingerprint, GlobeLock, Hash, KeyRound, Link2Off, ListStart, ListTree, Network, Pencil, PieChart, Power, PowerOff, QrCode, RefreshCcw, ShieldOff, Trash2, UserCog, Users } from 'lucide-react'
+import { Cat, Check, Copy, Download, EllipsisVertical, Fingerprint, Gauge, GlobeLock, Hash, KeyRound, Link2Off, ListStart, ListTree, Network, Pencil, PieChart, Power, PowerOff, QrCode, RefreshCcw, ShieldOff, Trash2, UserCog, Users } from 'lucide-react'
 import { WireguardIcon, XrayIcon, SingboxIcon, MihomoIcon } from '@/components/icons/format-icons'
 import { Code } from 'lucide-react'
 import { FC, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -15,6 +15,7 @@ import { toast } from 'sonner'
 import { CopyButton } from '@/components/common/copy-button'
 import { buildUserEditFormValues } from '@/features/users/utils/user-form-values'
 import SubscriptionModal from '@/features/subscriptions/dialogs/subscription-modal'
+import AdjustUserUsageDialog from '@/features/users/dialogs/adjust-user-usage-dialog'
 import SetOwnerModal from '@/features/users/dialogs/set-owner-modal'
 import UsageModal from '@/features/users/dialogs/usage-modal'
 import UserModal from '@/features/users/dialogs/user-modal'
@@ -48,6 +49,7 @@ type ActionButtonsModalState = {
   showSubscriptionModal: boolean
   isDeleteDialogOpen: boolean
   isResetUsageDialogOpen: boolean
+  isAdjustUsageDialogOpen: boolean
   isRevokeSubDialogOpen: boolean
   isUsageModalOpen: boolean
   isSetOwnerModalOpen: boolean
@@ -71,6 +73,7 @@ const createDefaultModalState = (user: UserResponse): ActionButtonsModalState =>
   showSubscriptionModal: false,
   isDeleteDialogOpen: false,
   isResetUsageDialogOpen: false,
+  isAdjustUsageDialogOpen: false,
   isRevokeSubDialogOpen: false,
   isUsageModalOpen: false,
   isSetOwnerModalOpen: false,
@@ -96,6 +99,7 @@ const hasOpenModal = (state: ActionButtonsModalState) =>
   state.showSubscriptionModal ||
   state.isDeleteDialogOpen ||
   state.isResetUsageDialogOpen ||
+  state.isAdjustUsageDialogOpen ||
   state.isRevokeSubDialogOpen ||
   state.isUsageModalOpen ||
   state.isSetOwnerModalOpen ||
@@ -229,6 +233,7 @@ const ActionButtons: FC<ActionButtonsProps> = ({ user, isModalHost = true, rende
     showSubscriptionModal,
     isDeleteDialogOpen,
     isResetUsageDialogOpen,
+    isAdjustUsageDialogOpen,
     isRevokeSubDialogOpen,
     isUsageModalOpen,
     isSetOwnerModalOpen,
@@ -242,6 +247,7 @@ const ActionButtons: FC<ActionButtonsProps> = ({ user, isModalHost = true, rende
   const setShowSubscriptionModal = useCallback((value: boolean) => setModalState({ showSubscriptionModal: value }), [setModalState])
   const setDeleteDialogOpen = useCallback((value: boolean) => setModalState({ isDeleteDialogOpen: value }), [setModalState])
   const setResetUsageDialogOpen = useCallback((value: boolean) => setModalState({ isResetUsageDialogOpen: value }), [setModalState])
+  const setAdjustUsageDialogOpen = useCallback((value: boolean) => setModalState({ isAdjustUsageDialogOpen: value }), [setModalState])
   const setRevokeSubDialogOpen = useCallback((value: boolean) => setModalState({ isRevokeSubDialogOpen: value }), [setModalState])
   const setUsageModalOpen = useCallback((value: boolean) => setModalState({ isUsageModalOpen: value }), [setModalState])
   const setSetOwnerModalOpen = useCallback((value: boolean) => setModalState({ isSetOwnerModalOpen: value }), [setModalState])
@@ -833,6 +839,13 @@ const ActionButtons: FC<ActionButtonsProps> = ({ user, isModalHost = true, rende
               )}
 
               {canUpdateUsers && (
+                <DropdownMenuItem onSelect={() => setAdjustUsageDialogOpen(true)}>
+                  <Gauge className="mr-2 h-4 w-4" />
+                  <span>{t('userDialog.adjustUsage', { defaultValue: 'Adjust Usage' })}</span>
+                </DropdownMenuItem>
+              )}
+
+              {canUpdateUsers && (
                 <DropdownMenuItem onSelect={handleResetUsage}>
                   <RefreshCcw className="mr-2 h-4 w-4" />
                   <span>{t('userDialog.resetUsage')}</span>
@@ -994,6 +1007,14 @@ const ActionButtons: FC<ActionButtonsProps> = ({ user, isModalHost = true, rende
           </AlertDialog>
 
           <UsageModal open={isUsageModalOpen} onClose={() => setUsageModalOpen(false)} userId={user.id} />
+
+          {canUpdateUsers && (
+            <AdjustUserUsageDialog
+              user={user}
+              isOpen={isAdjustUsageDialogOpen}
+              onClose={() => setAdjustUsageDialogOpen(false)}
+            />
+          )}
 
           {canUpdateAllUsers && (
             <SetOwnerModal

@@ -29,6 +29,7 @@ from app.operation.user import UserOperation
 from app.telegram.keyboards.shop import (
     LangKeyboard,
     ShopAction,
+    ShopActiveConfigsKeyboard,
     ShopBackKeyboard,
     ShopHomeKeyboard,
     ShopIpKeyboard,
@@ -953,6 +954,123 @@ async def buyer_usage(
     except TelegramBadRequest:
         await event.message.answer(text, reply_markup=ShopBackKeyboard(lang).as_markup())
     await event.answer()
+
+
+def _is_active_buyer_account(user) -> bool:
+    return getattr(user, "status", None) in (UserStatus.active, UserStatus.on_hold)
+
+
+async def _deliver_buyer_config(db: AsyncSession, message: types.Message, lang: str, db_user) -> None:
+    """Send subscription link, QR code, and connection links for an active buyer account."""
+    from aiogram.types import BufferedInputFile
+
+    from app.db.crud.user import get_user_by_id
+    from app.models.settings import ConfigFormat
+    from app.operation.subscription import SubscriptionOperation
+    from app.telegram.utils.qr import subscription_qr_file
+
+    loaded = await get_user_by_id(
+        db, int(db_user.id), load_admin=True, load_next_plan=False, load_usage_logs=False
+    )
+    if loaded is None:
+        return
+
+    validated = await user_operator.validate_user(loaded, include_subscription_url=True)
+    sub_url = (validated.subscription_url or "").strip()
+
+    if sub_url:
+        text = rich(lang, "my_configs_delivered", username=loaded.username, url=sub_url)
+        await message.answer(text)
+        try:
+            await message.answer_photo(subscription_qr_file(sub_url, loaded.username))
+        except Exception:
+            pass
+
+    try:
+        subscription_operator = SubscriptionOperation(OperatorType.TELEGRAM)
+        user_with_inbounds = await subscription_operator.validated_user(loaded)
+        links, _ = await subscription_operator.fetch_config(user_with_inbounds, ConfigFormat.links)
+        if isinstance(links, bytes):
+            links = links.decode("utf-8", "ignore")
+        links = str(links or "").strip()
+        if links:
+            header = rich(lang, "configs_header")
+            body = f"{header}\n<pre>{escape(links)}</pre>"
+            if len(body) <= 4085:
+                await message.answer(body)
+            else:
+                await message.answer_document(
+                    BufferedInputFile(links.encode("utf-8"), f"{loaded.username}-configs.txt"),
+                    caption=header,
+                )
+    except Exception:
+        pass
+
+
+@router.callback_query(ShopKeyboard.Callback.filter(ShopAction.my_configs == F.action))
+async def buyer_my_configs(
+    event: types.CallbackQuery,
+    db: AsyncSession,
+    state: FSMContext,
+):
+    """Let the buyer re-receive their active config(s)."""
+    lang = await _lang(db, event.from_user.id)
+    config = await get_buyer_shop_config(db, state, telegram_id=event.from_user.id)
+    if not config or not config.enabled:
+        await event.message.edit_text(t(lang, "shop_disabled"), reply_markup=ShopHomeKeyboard(lang).as_markup())
+        await event.answer()
+        return
+
+    accounts = await list_buyer_accounts(db, buyer_telegram_id=event.from_user.id)
+    active_accounts = [account for account in accounts if _is_active_buyer_account(account)]
+    if not active_accounts:
+        try:
+            await event.message.edit_text(t(lang, "my_configs_empty"), reply_markup=ShopBackKeyboard(lang).as_markup())
+        except TelegramBadRequest:
+            await event.message.answer(t(lang, "my_configs_empty"), reply_markup=ShopBackKeyboard(lang).as_markup())
+        await event.answer()
+        return
+
+    if len(active_accounts) == 1:
+        await _deliver_buyer_config(db, event.message, lang, active_accounts[0])
+        await event.answer(t(lang, "my_configs_sent_alert"))
+        return
+
+    text = rich(lang, "my_configs_home")
+    markup = ShopActiveConfigsKeyboard(lang, active_accounts).as_markup()
+    try:
+        await event.message.edit_text(text, reply_markup=markup)
+    except TelegramBadRequest:
+        await event.message.answer(text, reply_markup=markup)
+    await event.answer()
+
+
+@router.callback_query(ShopKeyboard.Callback.filter(ShopAction.resend_config == F.action))
+async def buyer_resend_config(
+    event: types.CallbackQuery,
+    callback_data: ShopKeyboard.Callback,
+    db: AsyncSession,
+    state: FSMContext,
+):
+    """Resend a specific active config chosen by the buyer."""
+    lang = await _lang(db, event.from_user.id)
+    config = await get_buyer_shop_config(db, state, telegram_id=event.from_user.id)
+    if not config or not config.enabled:
+        await event.message.edit_text(t(lang, "shop_disabled"), reply_markup=ShopHomeKeyboard(lang).as_markup())
+        await event.answer()
+        return
+
+    accounts = await list_buyer_accounts(db, buyer_telegram_id=event.from_user.id)
+    target = next(
+        (account for account in accounts if int(account.id) == int(callback_data.user_id) and _is_active_buyer_account(account)),
+        None,
+    )
+    if target is None:
+        await event.answer(t(lang, "my_configs_not_active"), show_alert=True)
+        return
+
+    await _deliver_buyer_config(db, event.message, lang, target)
+    await event.answer(t(lang, "my_configs_sent_alert"))
 
 
 @router.callback_query(ShopKeyboard.Callback.filter(ShopAction.renew == F.action))

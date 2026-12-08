@@ -1,8 +1,8 @@
 """HPX Nova config/render isolation tests — must not touch Pulse engine paths."""
 
+from app.services.hpx_nova import engine_mirror
 from app.services.hpx_nova.config_render import render_nova_config
 from app.services.hpx_nova.identity import identity_from_json, identity_to_json, mint_nova_identity
-from app.services.hpx_nova import engine_mirror
 
 
 def test_mint_identity_has_required_keys():

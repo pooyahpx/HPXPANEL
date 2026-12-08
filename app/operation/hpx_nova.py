@@ -5,6 +5,7 @@ from datetime import UTC, datetime as dt, timedelta as td
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.crud.general import get_jwt_secret_key
 from app.db.crud.hpx_nova import (
     create_hpx_nova,
     delete_hpx_nova,
@@ -15,7 +16,6 @@ from app.db.crud.hpx_nova import (
     set_join_token,
     update_hpx_nova,
 )
-from app.db.crud.general import get_jwt_secret_key
 from app.db.models import HpxNova, HpxNovaStatus
 from app.models.admin import AdminDetails
 from app.models.hpx_nova import (
@@ -36,6 +36,7 @@ from app.services.hpx_nova.config_render import normalize_port_forwards, render_
 from app.services.hpx_nova.identity import identity_from_json, identity_to_json, mint_nova_identity
 from app.utils.crypto import decrypt_secret, encrypt_secret, hash_api_key
 from app.utils.logger import get_logger
+
 logger = get_logger("hpx-nova")
 
 JOIN_TOKEN_TTL_HOURS = 24

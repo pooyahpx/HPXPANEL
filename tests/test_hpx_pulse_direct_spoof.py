@@ -6,8 +6,8 @@ import pytest
 
 from app.models.hpx_pulse import PulseAdviseRequest
 from app.services.hpx_pulse.advisor import (
-    assert_spoof_direct_only,
     advise,
+    assert_spoof_direct_only,
     default_spoof_config,
     profile_meta,
 )

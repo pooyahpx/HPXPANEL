@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
-from config import subscription_env_settings
-
 from app.subscription.mother_personalize import personalize_share_link
+from config import subscription_env_settings
 
 EXTERNAL_LINK_SCHEMES = (
     "vless://",

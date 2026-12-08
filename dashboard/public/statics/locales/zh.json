@@ -3339,7 +3339,8 @@
     "createError": "创建用户 «{{name}}» 失败",
     "selectStatus": "选择状态",
     "selectedTemplates": "已选择 {{count}} 个模板",
-    "proxySettings.openvpnManaged": "OpenVPN client certificates are generated automatically when the user is assigned to an OpenVPN group. Use the download button in the user list or the QR modal for OpenVPN Connect."
+    "proxySettings.openvpnManaged": "OpenVPN client certificates are generated automatically when the user is assigned to an OpenVPN group. Use the download button in the user list or the QR modal for OpenVPN Connect.",
+    "adjustUsage": "调整已用流量"
   },
   "userSettings": {
     "subscriptionUrlCopied": "订阅链接已复制到剪贴板"
@@ -3447,7 +3448,24 @@
       "title": "按路径统计流量",
       "hint": "各节点流量占比",
       "mostUsed": "使用最多"
-    }
+    },
+    "adjustUsageTitle": "调整用户已用流量",
+    "adjustUsageDescription": "手动增加、减少或直接设置该用户的已用流量。",
+    "usedTrafficLabel": "已用",
+    "limitLabel": "上限",
+    "remainingLabel": "剩余",
+    "adjustUsageModeDelta": "增减 (±)",
+    "adjustUsageModeExact": "设为精确值 (=)",
+    "adjustUsageAdd": "增加已用",
+    "adjustUsageSubtract": "减少已用",
+    "adjustUsageExactHint": "输入该用户的精确已用流量（GB）。",
+    "adjustUsagePreviewUsed": "新已用流量",
+    "adjustUsagePreviewRemaining": "新剩余流量",
+    "adjustUsageWillLimit": "达到或超过上限将把该用户状态更改为已限流。",
+    "adjustUsageWillActivate": "低于上限后将把该用户状态恢复为活跃。",
+    "adjustUsageApply": "应用更改",
+    "adjustUsageSuccess": "已将「{{name}}」的已用流量更新为 {{used}}",
+    "adjustUsageFailed": "无法调整「{{name}}」的已用流量"
   },
   "topConfigs": {
     "title": "最常用配置",

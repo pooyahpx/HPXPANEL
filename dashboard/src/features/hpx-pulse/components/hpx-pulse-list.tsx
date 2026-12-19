@@ -57,6 +57,9 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 type JoinCommandSet = {
+  pulseName?: string
+  controlPort?: number
+  portForwards?: string[]
   iranToken?: string
   abroadToken?: string
   /** Set after an edit/regenerate that disconnected agents — they must rejoin with these tokens. */
@@ -764,7 +767,16 @@ export default function HpxPulseList() {
             </div>
           )}
           <div>
-            <p className="text-sm font-semibold">{t('hpxPulse.installCommands', { defaultValue: 'Install commands' })}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm font-semibold">{t('hpxPulse.installCommands', { defaultValue: 'Install commands' })}</p>
+              {joinCommands.pulseName && (
+                <Badge variant="secondary" className="font-mono text-[11px]" dir="ltr">
+                  {joinCommands.pulseName}
+                  {joinCommands.controlPort ? ` · :${joinCommands.controlPort}` : ''}
+                  {joinCommands.portForwards?.length ? ` · ${joinCommands.portForwards.join(', ')}` : ''}
+                </Badge>
+              )}
+            </div>
             <p className="text-muted-foreground mt-1 text-[11px] leading-relaxed">
               {t('hpxPulse.panelUrlWarning', {
                 defaultValue:
@@ -978,6 +990,9 @@ export default function HpxPulseList() {
               onRegenerate={async () => {
                 const res = await regenMutation.mutateAsync(pulse.id)
                 setJoinCommands({
+                  pulseName: res.pulse?.name ?? pulse.name,
+                  controlPort: res.pulse?.control_port ?? pulse.control_port,
+                  portForwards: res.pulse?.port_forwards ?? pulse.port_forwards,
                   warning: pulse.iran_claimed || pulse.abroad_claimed
                     ? t('hpxPulse.rejoinWarning', {
                         defaultValue:
@@ -1006,6 +1021,9 @@ export default function HpxPulseList() {
         editingPulse={editingPulse ? (data?.pulses?.find(p => p.id === editingPulse.id) ?? editingPulse) : null}
         onCreated={res => {
           setJoinCommands({
+            pulseName: res.pulse?.name,
+            controlPort: res.pulse?.control_port,
+            portForwards: res.pulse?.port_forwards,
             iranToken: res.iran_join_token ?? undefined,
             abroadToken: res.abroad_join_token ?? undefined,
             iran: res.iran_join_command ?? undefined,
@@ -1019,6 +1037,9 @@ export default function HpxPulseList() {
           // Tunnel-affecting edit: agents were told to leave and must rejoin with the new tokens.
           if (res.iran_join_command || res.abroad_join_command) {
             setJoinCommands({
+              pulseName: res.pulse?.name,
+              controlPort: res.pulse?.control_port,
+              portForwards: res.pulse?.port_forwards,
               warning: t('hpxPulse.rejoinWarning', {
                 defaultValue:
                   'Config changed — the running tunnel is disconnecting. Run the new join commands below on both servers (old tokens no longer work).',

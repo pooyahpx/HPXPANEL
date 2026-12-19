@@ -164,26 +164,41 @@ install_self() {
   mkdir -p "$INSTALL_DIR" "$ETC_DIR"
   if [ -f "${BASH_SOURCE[0]:-}" ] && [ -r "${BASH_SOURCE[0]:-}" ] && [ "${BASH_SOURCE[0]:-}" != "bash" ]; then
     cp "${BASH_SOURCE[0]}" "$INSTALL_DIR/hpx-pulse-agent.sh" 2>/dev/null || true
-  fi
-  if [ ! -s "$INSTALL_DIR/hpx-pulse-agent.sh" ]; then
-    if hp_curl "https://raw.githubusercontent.com/pooyahpx/HPXPANEL/main/scripts/hpx-pulse-agent.sh" \
-        -o "$INSTALL_DIR/hpx-pulse-agent.sh"; then
-      :
-    elif [ -n "${PANEL_URL:-}" ] \
-      && hp_curl "${PANEL_URL%/}/api/hpx_pulse/agent/hpx-pulse-agent.sh" \
-        -o "$INSTALL_DIR/hpx-pulse-agent.sh"; then
-      :
+  else
+    # Invoked via curl | bash: refresh installed agent atomically so timers immediately get fixes.
+    local tmp="${INSTALL_DIR}/hpx-pulse-agent.sh.new"
+    local fetched=0
+    if [ "${PULSE_SIDE:-}" = "iran" ] || [ "${HPX_PREFER_GITHUB:-0}" = "1" ]; then
+      if hp_curl "https://raw.githubusercontent.com/pooyahpx/HPXPANEL/main/scripts/hpx-pulse-agent.sh" -o "$tmp" 2>/dev/null; then
+        fetched=1
+      elif [ -n "${PANEL_URL:-}" ] \
+        && hp_panel_curl "${PANEL_URL%/}/api/hpx_pulse/agent/hpx-pulse-agent.sh" -o "$tmp" 2>/dev/null; then
+        fetched=1
+      fi
     else
-      die "HPX Pulse agent script download failed"
+      if [ -n "${PANEL_URL:-}" ] \
+        && hp_panel_curl "${PANEL_URL%/}/api/hpx_pulse/agent/hpx-pulse-agent.sh" -o "$tmp" 2>/dev/null; then
+        fetched=1
+      elif hp_curl "https://raw.githubusercontent.com/pooyahpx/HPXPANEL/main/scripts/hpx-pulse-agent.sh" -o "$tmp" 2>/dev/null; then
+        fetched=1
+      fi
+    fi
+    if [ "$fetched" = 1 ] && [ -s "$tmp" ] && head -1 "$tmp" 2>/dev/null | grep -q '^#!'; then
+      mv -f "$tmp" "$INSTALL_DIR/hpx-pulse-agent.sh"
+    else
+      rm -f "$tmp"
     fi
   fi
+  [ -s "$INSTALL_DIR/hpx-pulse-agent.sh" ] || die "HPX Pulse agent script download failed"
   chmod 755 "$INSTALL_DIR/hpx-pulse-agent.sh"
   ln -sfn "$INSTALL_DIR/hpx-pulse-agent.sh" "$BIN_LINK"
 }
 
 write_env_file() {
-  local dest="$1"
-  cat >"$dest" <<EOF
+  local dest="$1" tmp pf
+  pf="$(printf '%s' "${PORT_FORWARDS:-[]}" | tr -d "'")"
+  tmp="$(mktemp "${dest}.tmp.XXXXXX" 2>/dev/null || mktemp)"
+  cat >"$tmp" <<EOF
 PANEL_URL=${PANEL_URL:-}
 PANEL_URL_FALLBACK=${PANEL_URL_FALLBACK:-}
 AGENT_KEY=${AGENT_KEY:-}
@@ -195,17 +210,19 @@ TUNNEL_MODE=${TUNNEL_MODE:-direct_l3}
 CONTROL_PORT=${CONTROL_PORT:-}
 IRAN_PUBLIC_IP=${IRAN_PUBLIC_IP:-}
 ABROAD_PUBLIC_IP=${ABROAD_PUBLIC_IP:-}
-PORT_FORWARDS=${PORT_FORWARDS:-}
+PORT_FORWARDS='${pf}'
 HPX_AGENT_ASSETS_BASE=${HPX_AGENT_ASSETS_BASE:-}
 HPX_INSECURE=${HPX_INSECURE:-0}
 EOF
-  chmod 600 "$dest"
+  chmod 600 "$tmp"
+  mv -f "$tmp" "$dest"
 }
 
 # Apply panel_url / panel_url_fallback from claim, config, or heartbeat JSON.
 # Survives panel domain changes when IP fallback still reaches the panel.
+# Pass persist=0 during join so .env is not written before conflict checks pass.
 apply_panel_urls_from_json() {
-  local json="${1:-}"
+  local json="${1:-}" persist="${2:-1}"
   local next fallback changed=0
   [ -n "$json" ] || return 0
   next=$(echo "$json" | jq -r '.panel_url // empty' 2>/dev/null || true)
@@ -225,7 +242,7 @@ apply_panel_urls_from_json() {
       changed=1
     fi
   fi
-  if [ "$changed" = 1 ]; then
+  if [ "$changed" = 1 ] && [ "$persist" = 1 ]; then
     write_env
     # Keep multi-pulse env files in sync on this host.
     local env_file
@@ -263,9 +280,27 @@ write_env() {
   write_env_file "$ENV_FILE"
 }
 
+reset_pulse_env() {
+  PANEL_URL=""
+  PANEL_URL_FALLBACK=""
+  AGENT_KEY=""
+  PULSE_SIDE=""
+  PULSE_ID=""
+  CONFIG_HASH=""
+  TUNNEL_CFG=""
+  TUNNEL_MODE="direct_l3"
+  CONTROL_PORT=""
+  IRAN_PUBLIC_IP=""
+  ABROAD_PUBLIC_IP=""
+  PORT_FORWARDS="[]"
+  HPX_AGENT_ASSETS_BASE=""
+  HPX_INSECURE=0
+}
+
 load_env_file() {
   local file="$1"
   [ -f "$file" ] || return 1
+  reset_pulse_env
   # shellcheck disable=SC1090
   set -a; source "$file"; set +a
   refresh_curl_insecure
@@ -276,20 +311,44 @@ load_env() {
   load_env_file "$ENV_FILE" || die "agent not configured — run join first"
 }
 
+mark_daemon_reload() {
+  PURGE_NEED_RELOAD=1
+  mkdir -p "$ETC_DIR" 2>/dev/null || true
+  : >"${ETC_DIR}/.need_daemon_reload" 2>/dev/null || true
+}
+
+flush_daemon_reload() {
+  if [ "${PURGE_NEED_RELOAD:-0}" = 1 ] || [ -f "${ETC_DIR}/.need_daemon_reload" ]; then
+    rm -f "${ETC_DIR}/.need_daemon_reload" 2>/dev/null || true
+    PURGE_NEED_RELOAD=0
+    systemctl daemon-reload 2>/dev/null || true
+  fi
+}
+
 for_each_pulse_env() {
-  local fn="$1" ran=0 env_file
+  local fn="$1" ran=0 rc=0 env_file sub_rc
   if [ -d "$AGENTS_DIR" ]; then
     for env_file in "$AGENTS_DIR"/*.env; do
       [ -f "$env_file" ] || continue
-      load_env_file "$env_file" || continue
-      "$fn"
       ran=1
+      sub_rc=0
+      # Isolate each pulse in its own subshell so sibling env vars can never bleed across pulses.
+      (
+        load_env_file "$env_file" || exit 0
+        "$fn"
+      ) || sub_rc=$?
+      [ "$sub_rc" -ne 0 ] && rc=1
     done
   fi
   if [ "$ran" = 0 ]; then
-    load_env
-    "$fn"
+    sub_rc=0
+    (
+      load_env
+      "$fn"
+    ) || sub_rc=$?
+    [ "$sub_rc" -ne 0 ] && rc=1
   fi
+  return "$rc"
 }
 
 tunnel_service_name() {
@@ -302,14 +361,16 @@ tunnel_service_name() {
 
 collect_forward_listen_ports() {
   local raw="$1" pf left ports=()
-  raw="${raw//[\[\]\"]/}"
+  raw="$(printf '%s' "$raw" | tr -d "[]\"'")"
   IFS=',' read -ra pf <<< "$raw"
   for left in "${pf[@]}"; do
     left="${left%%=*}"
+    left="${left##*:}"
     left="${left// /}"
     [[ "$left" =~ ^[0-9]+$ ]] && ports+=("$left")
   done
-  printf '%s\n' "${ports[@]}"
+  [ "${#ports[@]}" -gt 0 ] && printf '%s\n' "${ports[@]}"
+  return 0
 }
 
 is_port_listening() {
@@ -350,37 +411,52 @@ pulse_registration_active() {
 }
 
 remove_pulse_local_state() {
-  local pid="$1" svc saved_pulse_id saved_side port
+  local pid="$1" svc legacy_id
   [ -n "$pid" ] || return 0
-  saved_pulse_id="${PULSE_ID:-}"
-  saved_side="${PULSE_SIDE:-}"
-  if [ -f "${AGENTS_DIR}/${pid}.env" ]; then
-    load_env_file "${AGENTS_DIR}/${pid}.env"
-    PULSE_ID="$pid"
-    while IFS= read -r port; do
-      [ -n "$port" ] || continue
-      free_orphan_listen_port "$port" || true
-      # Drop leftover ACCEPT rules this agent inserted (panel delete does not wipe iptables).
-      if has iptables; then
-        iptables -D INPUT -p tcp --dport "$port" -j ACCEPT 2>/dev/null || true
-        iptables -D INPUT -p udp --dport "$port" -j ACCEPT 2>/dev/null || true
-      fi
-    done < <(collect_forward_listen_ports "${PORT_FORWARDS:-}")
-    if [ -n "${CONTROL_PORT:-}" ] && has iptables; then
-      iptables -D INPUT -p tcp --dport "$CONTROL_PORT" -j ACCEPT 2>/dev/null || true
-      iptables -D INPUT -p udp --dport "$CONTROL_PORT" -j ACCEPT 2>/dev/null || true
-    fi
-  fi
-  svc="$(tunnel_service_name)"
+  svc="hpx-pulse-tunnel-${pid}"
+  # Stop this pulse's tunnel first so its ports are released cleanly before orphan/iptables cleanup.
   systemctl stop "${svc}.service" 2>/dev/null || true
   systemctl disable "${svc}.service" 2>/dev/null || true
+  if [ -f "${AGENTS_DIR}/${pid}.env" ]; then
+    # Run in a subshell so removing one pulse never clobbers the caller's in-memory env (e.g. during join).
+    (
+      load_env_file "${AGENTS_DIR}/${pid}.env" || exit 0
+      PULSE_ID="$pid"
+      local port other_id
+      while IFS= read -r port; do
+        [ -n "$port" ] || continue
+        free_orphan_listen_port "$port" || true
+        other_id="$(peer_env_claims_port "$port" || true)"
+        if [ -n "$other_id" ] && pulse_registration_active "$other_id"; then
+          continue
+        fi
+        # Drop leftover ACCEPT rules this agent inserted (panel delete does not wipe iptables).
+        if has iptables; then
+          iptables -D INPUT -p tcp --dport "$port" -j ACCEPT 2>/dev/null || true
+          iptables -D INPUT -p udp --dport "$port" -j ACCEPT 2>/dev/null || true
+        fi
+      done < <(collect_forward_listen_ports "${PORT_FORWARDS:-}")
+      if [ -n "${CONTROL_PORT:-}" ] && has iptables; then
+        other_id="$(peer_env_claims_port "$CONTROL_PORT" || true)"
+        if [ -z "$other_id" ] || ! pulse_registration_active "$other_id"; then
+          iptables -D INPUT -p tcp --dport "$CONTROL_PORT" -j ACCEPT 2>/dev/null || true
+          iptables -D INPUT -p udp --dport "$CONTROL_PORT" -j ACCEPT 2>/dev/null || true
+        fi
+      fi
+    ) || true
+  fi
   rm -f "/etc/systemd/system/${svc}.service"
   rm -f "${AGENTS_DIR}/${pid}.env"
   rm -f "${ETC_DIR}/l3-pulse-${pid}.toml"
+  # Clear legacy agent.env if it pointed at this deleted pulse so sync never resurrects it.
+  if [ -f "$ENV_FILE" ]; then
+    legacy_id="$(grep -E '^[[:space:]]*PULSE_ID=' "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2- | tr -d "[:space:]\"'")"
+    if [ "$legacy_id" = "$pid" ]; then
+      rm -f "$ENV_FILE"
+    fi
+  fi
   # Defer daemon-reload so deleting one pulse does not stall sibling tunnels.
-  PURGE_NEED_RELOAD=1
-  PULSE_ID="$saved_pulse_id"
-  PULSE_SIDE="$saved_side"
+  mark_daemon_reload
 }
 
 prune_stale_agent_registrations() {
@@ -403,22 +479,52 @@ prune_stale_agent_registrations() {
   done
 }
 
-free_orphan_listen_port() {
-  local port="$1" env_file existing_id
-  is_port_listening "$port" || return 0
+_env_file_claims_port() {
+  local env_file="$1" want="$2" pf_raw ctl_raw port
+  [ -f "$env_file" ] || return 1
+  ctl_raw="$(grep -E '^CONTROL_PORT=' "$env_file" 2>/dev/null | head -1 | cut -d= -f2- | tr -d "[:space:]\"'")"
+  if [ -n "$ctl_raw" ] && [ "$ctl_raw" = "$want" ]; then
+    return 0
+  fi
+  pf_raw="$(grep -E '^PORT_FORWARDS=' "$env_file" 2>/dev/null | head -1 | cut -d= -f2-)"
+  while IFS= read -r port; do
+    [ "$port" = "$want" ] && return 0
+  done < <(collect_forward_listen_ports "$pf_raw")
+  return 1
+}
+
+# True when another pulse's env lists this listen or control port (prefers active peer).
+peer_env_claims_port() {
+  local want="$1" env_file existing_id fallback=""
+  [ -d "$AGENTS_DIR" ] || return 1
   for env_file in "$AGENTS_DIR"/*.env; do
     [ -f "$env_file" ] || continue
     existing_id="$(basename "$env_file" .env)"
     [ "$existing_id" = "${PULSE_ID:-}" ] && continue
-    pulse_registration_active "$existing_id" || continue
-    load_env_file "$env_file"
-    while IFS= read -r p; do
-      if [ "$p" = "$port" ]; then
-        warn "port ${port} still held by active pulse ${existing_id}"
-        return 1
+    if _env_file_claims_port "$env_file" "$want"; then
+      if pulse_registration_active "$existing_id"; then
+        echo "$existing_id"
+        return 0
       fi
-    done < <(collect_forward_listen_ports "${PORT_FORWARDS:-}")
+      [ -z "$fallback" ] && fallback="$existing_id"
+    fi
   done
+  if [ -n "$fallback" ]; then
+    echo "$fallback"
+    return 0
+  fi
+  return 1
+}
+
+free_orphan_listen_port() {
+  local port="$1" existing_id
+  is_port_listening "$port" || return 0
+  # Never source peer .env into parent shell — inspect via peer_env_claims_port.
+  existing_id="$(peer_env_claims_port "$port" || true)"
+  if [ -n "$existing_id" ] && pulse_registration_active "$existing_id"; then
+    warn "port ${port} still held by active pulse ${existing_id}"
+    return 1
+  fi
   warn "port ${port} held by orphan process — releasing for new join (this port only)"
   if has fuser; then
     fuser -k "${port}/tcp" 2>/dev/null || true
@@ -431,23 +537,7 @@ free_orphan_listen_port() {
     fi
   fi
   sleep 1
-  return 0
-}
-
-# True when another pulse's env lists this listen port.
-peer_env_claims_port() {
-  local want="$1" env_file existing_id port
-  for env_file in "$AGENTS_DIR"/*.env; do
-    [ -f "$env_file" ] || continue
-    existing_id="$(basename "$env_file" .env)"
-    [ "$existing_id" = "${PULSE_ID:-}" ] && continue
-    while IFS= read -r port; do
-      [ "$port" = "$want" ] || continue
-      echo "$existing_id"
-      return 0
-    done < <(collect_forward_listen_ports "$(grep '^PORT_FORWARDS=' "$env_file" | cut -d= -f2-)")
-  done
-  return 1
+  ! is_port_listening "$port"
 }
 
 check_local_forward_conflicts() {
@@ -456,7 +546,21 @@ check_local_forward_conflicts() {
   [ "${PULSE_SIDE:-}" = "iran" ] || return 0
   [ -d "$AGENTS_DIR" ] || return 0
   prune_stale_agent_registrations
+  # When re-joining an existing pulse ID (e.g. after edit/regenerate), stop ONLY its own
+  # previous unit first so it does not collide with itself on its old ports.
+  if [ -n "${PULSE_ID:-}" ] && [ "${PULSE_ID}" != "0" ] \
+    && systemctl is-active --quiet "hpx-pulse-tunnel-${PULSE_ID}.service" 2>/dev/null; then
+    systemctl stop "hpx-pulse-tunnel-${PULSE_ID}.service" 2>/dev/null || true
+    sleep 1
+  fi
   local new_port existing_id
+  if [ -n "${CONTROL_PORT:-}" ] && tunnel_port_listening; then
+    existing_id="$(peer_env_claims_port "$CONTROL_PORT" || true)"
+    if [ -n "$existing_id" ] && pulse_registration_active "$existing_id"; then
+      echo "[HPX Pulse x] Iran control port ${CONTROL_PORT} is in use by active pulse ${existing_id} — pick another tunnel port" >&2
+      return 1
+    fi
+  fi
   while IFS= read -r new_port; do
     [ -n "$new_port" ] || continue
     if ! is_port_listening "$new_port"; then
@@ -498,7 +602,9 @@ release_failed_join_claim() {
 migrate_legacy_agent_registration() {
   [ -n "${PULSE_ID:-}" ] && [ "${PULSE_ID}" != "0" ] || return 0
   mkdir -p "$AGENTS_DIR"
-  if [ ! -f "${AGENTS_DIR}/${PULSE_ID}.env" ]; then
+  # Only migrate legacy single-file agent.env when AGENTS_DIR has no pulses yet;
+  # otherwise a deleted first pulse would be resurrected from stale agent.env on every sync.
+  if ! compgen -G "$AGENTS_DIR/*.env" >/dev/null && [ ! -f "${AGENTS_DIR}/${PULSE_ID}.env" ]; then
     write_env_file "${AGENTS_DIR}/${PULSE_ID}.env"
     log "registered pulse ${PULSE_ID} for multi-tunnel sync"
   fi
@@ -602,7 +708,7 @@ api_request() {
       http_code=$(curl "${args[@]}" "$url" 2>/dev/null) || http_code="000"
       API_LAST_HTTP_CODE="$http_code"
       API_LAST_BODY="$(tr -d '\r' <"$tmp" 2>/dev/null | head -c 400 || true)"
-      if [ "$http_code" = "200" ]; then
+      if [ "$http_code" = "200" ] || [ "$http_code" = "204" ]; then
         resp=$(cat "$tmp")
         rm -f "$tmp"
         if [ "$base" != "${PANEL_URL%/}" ]; then
@@ -632,52 +738,47 @@ api() {
 
 verify_registrations_with_panel() {
   [ -d "$AGENTS_DIR" ] || return 0
-  local env_file pid saved_panel saved_key saved_side saved_id cfg command
+  local env_file pid
   local skip_revoke="${SKIP_REVOKE_FOR_PULSE:-}"
-  saved_panel="${PANEL_URL:-}"
-  saved_key="${AGENT_KEY:-}"
-  saved_side="${PULSE_SIDE:-}"
-  saved_id="${PULSE_ID:-}"
   for env_file in "$AGENTS_DIR"/*.env; do
     [ -f "$env_file" ] || continue
-    load_env_file "$env_file" || continue
     pid="$(basename "$env_file" .env)"
-    PULSE_ID="$pid"
-    if cfg=$(api_request GET "/api/hpx_pulse/agent/config"); then
-      _reset_revoke_streak "$pid"
-      command=$(echo "$cfg" | jq -r '.agent_command // empty' 2>/dev/null || true)
-      if [ "$command" = "leave" ] || [ "$command" = "uninstall" ]; then
-        log "panel requested local removal for pulse ${pid} only (siblings untouched)"
-        _reset_revoke_streak "$pid"
-        # Ack before wiping keys so panel soft-delete can reap this side.
-        api POST "/api/hpx_pulse/agent/ack" \
-          "$(jq -nc --arg c "$command" '{command:$c, status:"stopped", message:"local tunnel removed"}')" \
-          >/dev/null || true
-        remove_pulse_local_state "$pid"
-      fi
+    # Never inspect/overwrite the pulse currently being joined in memory.
+    if [ -n "$skip_revoke" ] && [ "$pid" = "$skip_revoke" ]; then
       continue
     fi
-    if panel_registration_revoked; then
-      if [ -n "$skip_revoke" ] && [ "$pid" = "$skip_revoke" ]; then
-        warn "pulse ${pid} got 401 right after join claim — not wiping (will retry on next sync)"
-      else
-        cleanup_revoked_pulse "$pid"
+    # Run each sibling check in an isolated subshell so sibling PORT_FORWARDS / CONTROL_PORT /
+    # CONFIG_HASH / TUNNEL_MODE can NEVER clobber the caller's in-memory join state.
+    (
+      load_env_file "$env_file" || exit 0
+      PULSE_ID="$pid"
+      local cfg command
+      if cfg=$(api_request GET "/api/hpx_pulse/agent/config"); then
+        _reset_revoke_streak "$pid"
+        command=$(echo "$cfg" | jq -r '.agent_command // empty' 2>/dev/null || true)
+        if [ "$command" = "leave" ] || [ "$command" = "uninstall" ]; then
+          log "panel requested local removal for pulse ${pid} only (siblings untouched)"
+          _reset_revoke_streak "$pid"
+          # Ack before wiping keys so panel soft-delete can reap this side.
+          api POST "/api/hpx_pulse/agent/ack" \
+            "$(jq -nc --arg c "$command" '{command:$c, status:"stopped", message:"local tunnel removed"}')" \
+            >/dev/null || true
+          remove_pulse_local_state "$pid"
+        fi
+        exit 0
       fi
-    elif [ "${API_LAST_HTTP_CODE:-000}" = "000" ]; then
-      # Brief blip while joining another pulse on the same host — keep quiet.
-      :
-    else
-      warn "pulse ${pid} config fetch failed (HTTP ${API_LAST_HTTP_CODE:-?}) — keeping local tunnel (panel may be restarting)"
-    fi
+      if panel_registration_revoked; then
+        cleanup_revoked_pulse "$pid"
+      elif [ "${API_LAST_HTTP_CODE:-000}" = "000" ]; then
+        # Brief blip while joining another pulse on the same host — keep quiet.
+        :
+      else
+        warn "pulse ${pid} config fetch failed (HTTP ${API_LAST_HTTP_CODE:-?}) — keeping local tunnel (panel may be restarting)"
+      fi
+      exit 0
+    ) || true
   done
-  if [ "${PURGE_NEED_RELOAD:-0}" = 1 ]; then
-    systemctl daemon-reload 2>/dev/null || true
-    PURGE_NEED_RELOAD=0
-  fi
-  PANEL_URL="$saved_panel"
-  AGENT_KEY="$saved_key"
-  PULSE_SIDE="$saved_side"
-  PULSE_ID="$saved_id"
+  flush_daemon_reload
 }
 
 prune_orphan_configs() {
@@ -704,7 +805,7 @@ remove_tunnel_unit_fully() {
   rm -f "${ETC_DIR}/l3-pulse-${id}.toml"
   rm -f "${AGENTS_DIR}/${id}.env"
   # Caller batches daemon-reload — avoid reload storms that disrupt sibling tunnels.
-  PURGE_NEED_RELOAD=1
+  mark_daemon_reload
 }
 
 # Safe multi-tunnel purge:
@@ -784,10 +885,10 @@ purge_stale_tunnel_units() {
       | awk '{print $1}'
   )
 
-  if [ "${PURGE_NEED_RELOAD:-0}" = 1 ] || [ "$purged" = 1 ]; then
-    systemctl daemon-reload 2>/dev/null || true
+  if [ "$purged" = 1 ]; then
+    mark_daemon_reload
   fi
-  PURGE_NEED_RELOAD=0
+  flush_daemon_reload
 }
 
 # Throttle heavy purge: ping runs every 5s — never sweep that often (disrupts siblings).
@@ -993,11 +1094,14 @@ EOF
 
 apply_tunnel_config() {
   local toml="$1"
-  local cfg
+  local cfg tmp
+  [ -n "$toml" ] && [ "$toml" != "null" ] || die "empty tunnel_toml from panel"
   cfg="$(tunnel_cfg_path)"
   mkdir -p "$ETC_DIR"
-  printf '%s\n' "$toml" >"$cfg"
-  chmod 600 "$cfg"
+  tmp="$(mktemp "${cfg}.tmp.XXXXXX" 2>/dev/null || mktemp)"
+  printf '%s\n' "$toml" >"$tmp"
+  chmod 600 "$tmp"
+  mv -f "$tmp" "$cfg"
   TUNNEL_CFG="$cfg"
   log "wrote HPX tunnel config $cfg"
   open_iran_firewall
@@ -1024,11 +1128,11 @@ open_iran_firewall() {
 
   [ -n "${CONTROL_PORT:-}" ] && ports+=("$CONTROL_PORT")
   local raw pf left
-  raw="${PORT_FORWARDS:-}"
-  raw="${raw//[\[\]\"]/}"
+  raw="$(printf '%s' "${PORT_FORWARDS:-}" | tr -d "[]\"'")"
   IFS=',' read -ra pf <<< "$raw"
   for left in "${pf[@]}"; do
     left="${left%%=*}"
+    left="${left##*:}"
     left="${left// /}"
     [[ "$left" =~ ^[0-9]+$ ]] && ports+=("$left")
   done
@@ -1087,8 +1191,7 @@ check_abroad_backends() {
   case "${TUNNEL_MODE:-}" in reverse_*) ;; *) return 0 ;; esac
 
   local raw pf entry target host port
-  raw="${PORT_FORWARDS:-}"
-  raw="${raw//[\[\]\"]/}"
+  raw="$(printf '%s' "${PORT_FORWARDS:-}" | tr -d "[]\"'")"
   [ -n "$raw" ] || return 0
   IFS=',' read -ra pf <<< "$raw"
   for entry in "${pf[@]}"; do
@@ -1417,8 +1520,7 @@ print(json.dumps(out))
 first_forward_backend() {
   # Prints host:port for first reverse forward target (default 127.0.0.1:<listen>).
   local raw entry target
-  raw="${PORT_FORWARDS:-}"
-  raw="${raw//[\[\]\"]/}"
+  raw="$(printf '%s' "${PORT_FORWARDS:-}" | tr -d "[]\"'")"
   entry="${raw%%,*}"
   entry="${entry// /}"
   [ -n "$entry" ] || return 1
@@ -1538,8 +1640,9 @@ auto_fix_on_diagnose() {
   # (that drops every other tunnel's users).
   if [ "${PULSE_SIDE:-}" = "abroad" ]; then
     sibling_count="$(count_local_pulse_envs)"
-    local be_port
-    be_port="$(first_forward_listen_port || true)"
+    local be_target be_port
+    be_target="$(first_forward_backend || true)"
+    be_port="${be_target##*:}"
     if [ -n "$be_port" ] && ! port_is_listening "$be_port"; then
       if [ "${sibling_count:-0}" -gt 1 ]; then
         warn "backend :${be_port} down — NOT restarting Xray ( ${sibling_count} pulses on host; would disrupt siblings )"
@@ -2144,7 +2247,7 @@ measure_icmp_ms() {
 
 first_forward_listen_port() {
   # PORT_FORWARDS may be JSON (["2082=127.0.0.1:2082"]) or CSV — always take THIS pulse's first listen.
-  echo "${PORT_FORWARDS:-}" | tr -d '[]"' | tr ',' '\n' | sed '/^[[:space:]]*$/d' | head -1 | cut -d'=' -f1 | tr -d ' '
+  echo "${PORT_FORWARDS:-}" | tr -d "[]\"'" | tr ',' '\n' | sed '/^[[:space:]]*$/d' | head -1 | cut -d'=' -f1 | tr -d ' '
 }
 
 # Absolute traffic counters for the panel (diffed server-side into lifetime + samples).
@@ -2352,6 +2455,8 @@ cmd_join() {
     die "claim failed (${last_codes:-no URL tried})${detail:+ — ${detail}}. Test: curl -v --connect-timeout 10 ${PANEL_URL}/api/system   Or put HTTPS on 443 and use --panel-url https://domain   Self-signed cert: add --insecure"
   fi
 
+  TUNNEL_CFG=""
+  PANEL_URL_FALLBACK=""
   AGENT_KEY=$(echo "$claim" | jq -r '.agent_key')
   PULSE_ID=$(echo "$claim" | jq -r '.pulse_id')
   CONFIG_HASH=$(echo "$claim" | jq -r '.config_hash')
@@ -2361,8 +2466,14 @@ cmd_join() {
   ABROAD_PUBLIC_IP=$(echo "$claim" | jq -r '.abroad_public_ip // empty')
   PORT_FORWARDS=$(echo "$claim" | jq -c '.port_forwards // []')
   HPX_AGENT_ASSETS_BASE=$(echo "$claim" | jq -r '.agent_assets_base // empty')
-  apply_panel_urls_from_json "$claim"
+  local tunnel_toml
+  tunnel_toml=$(echo "$claim" | jq -r '.tunnel_toml // .backpack_toml // empty')
+  # Update PANEL_URL/PANEL_URL_FALLBACK in memory only — do not write .env before conflict checks.
+  apply_panel_urls_from_json "$claim" 0
   [ -n "$AGENT_KEY" ] && [ "$AGENT_KEY" != "null" ] || die "missing agent_key from panel"
+  [ -n "$PULSE_ID" ] && [ "$PULSE_ID" != "null" ] || die "missing pulse_id from panel"
+  [ -n "$tunnel_toml" ] && [ "$tunnel_toml" != "null" ] || die "missing tunnel_toml from panel"
+  log "claimed pulse #${PULSE_ID} · control=:${CONTROL_PORT:-?} · forwards=${PORT_FORWARDS:-[]}"
   # Fresh claim must not inherit a leftover revoke streak from a previous attempt on this pulse id.
   _reset_revoke_streak "$PULSE_ID"
 
@@ -2379,7 +2490,7 @@ cmd_join() {
   trap 'release_failed_join_claim "join aborted"' ERR
   write_env
   ensure_engine
-  apply_tunnel_config "$(echo "$claim" | jq -r '.tunnel_toml // .backpack_toml // empty')"
+  apply_tunnel_config "$tunnel_toml"
   write_env
   install_agent_systemd
   _reset_revoke_streak "$PULSE_ID"
@@ -2389,7 +2500,7 @@ cmd_join() {
     "$(jq -nc '{command:"start", status:"running", message:"HPX Pulse joined"}')" >/dev/null || true
   if send_heartbeat; then
     write_env
-    log "ready on ${side} — pulse_id=${PULSE_ID} · forwards=${PORT_FORWARDS:-[]} (panel shows agent connected)"
+    log "ready on ${side} — pulse_id=${PULSE_ID} · control=:${CONTROL_PORT:-?} · forwards=${PORT_FORWARDS:-[]} (panel shows agent connected)"
   else
     write_env
     if [ -f "${AGENTS_DIR}/${PULSE_ID}.env" ]; then
@@ -2397,7 +2508,7 @@ cmd_join() {
       warn "from Iran, port :8000 is often blocked — try:"
       warn "  sudo hpx-pulse-agent set-panel-url https://YOUR_DOMAIN"
       warn "  (no :8000 if nginx serves panel on 443) then: sudo hpx-pulse-agent sync"
-      log "ready on ${side} — pulse_id=${PULSE_ID} · forwards=${PORT_FORWARDS:-[]} (fix PANEL_URL so panel shows connected)"
+      log "ready on ${side} — pulse_id=${PULSE_ID} · control=:${CONTROL_PORT:-?} · forwards=${PORT_FORWARDS:-[]} (fix PANEL_URL so panel shows connected)"
     else
       warn "join claimed pulse ${PULSE_ID} but local tunnel was removed after auth errors — regenerate Tokens and re-join"
       return 1
@@ -2435,12 +2546,11 @@ cmd_sync() {
   migrate_legacy_agent_registration
   prune_orphan_configs
   verify_registrations_with_panel
-  for_each_pulse_env sync_pulse_from_panel
+  local sync_rc=0
+  for_each_pulse_env sync_pulse_from_panel || sync_rc=$?
   # Batch one reload after leave/purge during sync — never mid-loop (sibling stalls).
-  if [ "${PURGE_NEED_RELOAD:-0}" = 1 ]; then
-    systemctl daemon-reload 2>/dev/null || true
-    PURGE_NEED_RELOAD=0
-  fi
+  flush_daemon_reload
+  return "$sync_rc"
 }
 
 cmd_set_panel_url() {
@@ -2584,23 +2694,17 @@ cmd_leave() {
     log "removing local pulse ${pid} only (other pulses on this host stay up)..."
     remove_pulse_local_state "$pid"
     clear_legacy_agent_env
-    if [ "${PURGE_NEED_RELOAD:-0}" = 1 ]; then
-      systemctl daemon-reload 2>/dev/null || true
-      PURGE_NEED_RELOAD=0
-    fi
+    flush_daemon_reload
     log "pulse ${pid} removed from this server"
     return
   fi
   if [ ! -d "$AGENTS_DIR" ] || ! compgen -G "$AGENTS_DIR/*.env" >/dev/null; then
     if [ -f "$ENV_FILE" ]; then
-      pid="$(grep -E '^[[:space:]]*PULSE_ID=' "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '[:space:]"')"
+      pid="$(grep -E '^[[:space:]]*PULSE_ID=' "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2- | tr -d "[:space:]\"'")"
       [ -n "$pid" ] && [ "$pid" != "0" ] && remove_pulse_local_state "$pid"
       rm -f "$ENV_FILE"
       log "cleared legacy ${ENV_FILE}"
-      if [ "${PURGE_NEED_RELOAD:-0}" = 1 ]; then
-        systemctl daemon-reload 2>/dev/null || true
-        PURGE_NEED_RELOAD=0
-      fi
+      flush_daemon_reload
       return
     fi
     log "no local pulse registrations under ${AGENTS_DIR}"
@@ -2613,10 +2717,7 @@ cmd_leave() {
     remove_pulse_local_state "$pid"
   done
   clear_legacy_agent_env
-  if [ "${PURGE_NEED_RELOAD:-0}" = 1 ]; then
-    systemctl daemon-reload 2>/dev/null || true
-    PURGE_NEED_RELOAD=0
-  fi
+  flush_daemon_reload
   log "all local pulse registrations removed"
 }
 

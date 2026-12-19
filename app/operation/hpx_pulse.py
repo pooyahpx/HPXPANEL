@@ -608,6 +608,14 @@ class HpxPulseOperation(BaseOperation):
         if duplicates:
             await self.raise_error(message="Pulse name already exists", code=409)
 
+        model = model.model_copy(
+            update={
+                "iran_public_ip": model.iran_public_ip.strip(),
+                "abroad_public_ip": model.abroad_public_ip.strip(),
+                "port_forwards": [str(item).strip() for item in (model.port_forwards or []) if str(item).strip()],
+            }
+        )
+
         same_iran_warning = ""
         peers, _ = await get_hpx_pulses(db, offset=0, limit=200)
         conflicts = find_iran_port_conflicts(
@@ -620,7 +628,7 @@ class HpxPulseOperation(BaseOperation):
             await self.raise_error(message=conflicts[0], code=409)
         if model.iran_public_ip:
             for peer in peers:
-                if peer.iran_public_ip == model.iran_public_ip and peer.iran_agent_key_hash:
+                if (peer.iran_public_ip or "").strip() == model.iran_public_ip and peer.iran_agent_key_hash:
                     same_iran_warning = (
                         " — same Iran IP already has an active agent; "
                         "each pulse needs its own control port and non-overlapping forward ports, "
@@ -1115,6 +1123,10 @@ class HpxPulseOperation(BaseOperation):
         for key in ("iran_public_ip", "abroad_public_ip"):
             if isinstance(update_data.get(key), str):
                 update_data[key] = update_data[key].strip()
+        if "port_forwards" in update_data and isinstance(update_data["port_forwards"], list):
+            update_data["port_forwards"] = [
+                str(item).strip() for item in update_data["port_forwards"] if str(item).strip()
+            ]
         if not update_data:
             await self.raise_error(message="No fields to update", code=422)
 

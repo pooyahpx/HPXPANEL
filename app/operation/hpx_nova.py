@@ -384,8 +384,14 @@ class HpxNovaOperation(BaseOperation):
 
         iran_online = side == "iran" or self._online(row.iran_agent_last_seen)
         abroad_online = side == "abroad" or self._online(row.abroad_agent_last_seen)
-        if iran_online and abroad_online and row.enabled:
-            fields["status"] = HpxNovaStatus.running
+        # Agents older than the status report send "ok", which says nothing about the link.
+        link_status = {"error": HpxNovaStatus.error, "unhealthy": HpxNovaStatus.unhealthy}.get(model.status or "")
+        if not row.enabled:
+            fields["status"] = HpxNovaStatus.stopped
+        elif iran_online and abroad_online:
+            fields["status"] = link_status or HpxNovaStatus.running
+        elif link_status is HpxNovaStatus.error:
+            fields["status"] = link_status
         elif iran_online or abroad_online:
             fields["status"] = HpxNovaStatus.partial
         row = await update_hpx_nova(db, row, fields)

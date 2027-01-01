@@ -26,6 +26,9 @@ scripts/*
 !scripts/hpx-pulse-agent.sh
 !scripts/hpx-tunnel-engine-install.sh
 !scripts/hpx-tunnel-engine.version
+!scripts/hpx-nova-agent.sh
+!scripts/hpx-nova-tunnel-engine-install.sh
+!scripts/hpx-nova-tunnel-engine.version
 
 # Dev tooling / CI (not used at runtime)
 Makefile

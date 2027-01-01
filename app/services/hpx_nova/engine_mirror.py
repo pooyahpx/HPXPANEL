@@ -28,8 +28,8 @@ def engine_version() -> str:
     if override:
         return override.lstrip("v")
     if _VERSION_FILE.is_file():
-        return _VERSION_FILE.read_text(encoding="utf-8").strip().lstrip("v") or "0.1.0"
-    return "0.1.0"
+        return _VERSION_FILE.read_text(encoding="utf-8").strip().lstrip("v") or "0.2.0"
+    return "0.2.0"
 
 
 def release_tag() -> str:

@@ -5,13 +5,13 @@ on:
   workflow_dispatch:
     inputs:
       upstream_tag:
-        description: "Upstream engine release tag to rebrand (e.g. v0.1.0)"
+        description: "Upstream engine release tag to rebrand (e.g. v0.2.0)"
         required: true
-        default: "v0.1.0"
+        default: "v0.2.0"
       engine_version:
-        description: "HPX Nova tunnel engine version label (e.g. 0.1.0)"
+        description: "HPX Nova tunnel engine version label (e.g. 0.2.0)"
         required: true
-        default: "0.1.0"
+        default: "0.2.0"
       upstream_repo:
         description: "GitHub repo providing linux musl binaries"
         required: true
@@ -93,6 +93,8 @@ jobs:
           body: |
             HPX NOVA TUNNEL ENGINE v${{ steps.meta.outputs.engine }}
 
+            Built from ${{ steps.meta.outputs.repo }} ${{ steps.meta.outputs.upstream }} (AGPL-3.0).
+
             Assets:
             - `hpx-nova-tunnel-engine_linux_amd64.tar.gz`
             - `hpx-nova-tunnel-engine_linux_arm64.tar.gz`
@@ -105,3 +107,5 @@ jobs:
             dist/hpx-nova-tunnel-engine_linux_arm64.tar.gz
             dist/SHA256SUMS
           fail_on_unmatched_files: true
+          # The panel's update check reads the latest release — never an engine one.
+          make_latest: false

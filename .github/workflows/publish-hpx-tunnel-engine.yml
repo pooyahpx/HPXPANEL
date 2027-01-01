@@ -6,13 +6,13 @@ on:
   workflow_dispatch:
     inputs:
       upstream_tag:
-        description: "Source engine tag to build from (e.g. v1.9.0)"
+        description: "Source engine tag to build from (e.g. v2.2.0)"
         required: true
-        default: "v1.9.0"
+        default: "v2.2.0"
       engine_version:
-        description: "HPX tunnel engine version label (e.g. 1.9.0)"
+        description: "HPX tunnel engine version label (e.g. 2.2.0)"
         required: true
-        default: "1.9.0"
+        default: "2.2.0"
 
 permissions:
   contents: write
@@ -33,7 +33,7 @@ jobs:
             if [ -f scripts/hpx-tunnel-engine.version ]; then
               engine="$(tr -d '[:space:]' < scripts/hpx-tunnel-engine.version)"
             else
-              engine="1.9.0"
+              engine="2.2.0"
             fi
             upstream="v${engine}"
           fi
@@ -125,5 +125,6 @@ jobs:
             > "$notes_file"
           gh release view "$tag" >/dev/null 2>&1 && gh release delete "$tag" -y --cleanup-tag || true
           gh release create "$tag" dist/* \
+            --latest=false \
             --title "HPX Tunnel Engine v${engine}" \
             --notes-file "$notes_file"

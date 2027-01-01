@@ -907,19 +907,56 @@ maybe_prune_orphan_configs() {
   echo "$now" >"$stamp" 2>/dev/null || true
 }
 
+engine_installed_version() {
+  [ -x "$ENGINE_BIN" ] || return 0
+  # The engine prints its version with -v; --version is not a flag it knows.
+  { "$ENGINE_BIN" -v 2>/dev/null || true; } | head -1 | grep -oE '[0-9]+(\.[0-9]+)+' | head -1 || true
+}
+
+version_newer() {
+  [ -n "$1" ] && [ -n "$2" ] && [ "$1" != "$2" ] \
+    && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]
+}
+
+# Move an installed engine up to the version THIS panel pins. Both servers of a
+# pulse must run the same major version (PCK changed on the wire in v2), and the
+# pin and the config come from the same panel, so only the panel's answer counts —
+# never GitHub's, which can be ahead of the panel.
+ENGINE_UPGRADED=0
+maybe_upgrade_engine() {
+  [ -x "$ENGINE_BIN" ] && [ -n "${PANEL_URL:-}" ] || return 0
+  local have want now last stamp="${ETC_DIR}/.engine-upgrade-failed"
+  have="$(engine_installed_version)"
+  want="$(hp_panel_curl "${PANEL_URL%/}/api/hpx_pulse/agent/engine/VERSION" 2>/dev/null | tr -d '[:space:]' || true)"
+  want="${want#v}"
+  [[ "$want" =~ ^[0-9]+(\.[0-9]+)+$ ]] || return 0
+  version_newer "$want" "${have:-0}" || return 0
+  now="$(date +%s)"
+  last="$(cat "$stamp" 2>/dev/null || echo 0)"
+  [ "$((now - last))" -ge 600 ] || return 0
+  log "engine upgrade v${have:-?} → v${want}"
+  # Subshell: a failed download must not stop the sync of a working tunnel.
+  if (HPX_ENGINE_FORCE=1; HPX_TUNNEL_ENGINE_VERSION="$want"; export HPX_ENGINE_FORCE HPX_TUNNEL_ENGINE_VERSION; ensure_engine) \
+    && [ "$(engine_installed_version)" = "$want" ]; then
+    rm -f "$stamp"
+    ENGINE_UPGRADED=1
+    log "engine is now v${want} — restarting tunnels on it"
+  else
+    echo "$now" >"$stamp"
+    warn "engine upgrade failed — tunnels stay on v${have:-?}, next try in 10 minutes"
+  fi
+}
+
 ensure_engine() {
   if [ -x "$ENGINE_BIN" ] && [ "${HPX_ENGINE_FORCE:-0}" != "1" ]; then
     local ver=""
-    ver="$("$ENGINE_BIN" --version 2>/dev/null | head -1 | tr -d '\r' || true)"
+    ver="$(engine_installed_version)"
     if [ -n "$ver" ]; then
       log "engine already installed — ${ver}"
     else
       log "engine already installed — ${ENGINE_BIN}"
     fi
     return 0
-  fi
-  if [ "${HPX_ENGINE_FORCE:-0}" = "1" ]; then
-    rm -f "$ENGINE_BIN"
   fi
   if [ -x /usr/local/bin/backpack ] && [ ! -x "$ENGINE_BIN" ] && [ "${HPX_ENGINE_FORCE:-0}" != "1" ]; then
     ln -sf /usr/local/bin/backpack "$ENGINE_BIN"
@@ -937,14 +974,15 @@ ensure_engine() {
   fi
   if [ -n "${PANEL_URL:-}" ]; then
     panel_install_url="${PANEL_URL%/}/api/hpx_pulse/agent/engine-install.sh"
-    pinned_ver="$(hp_panel_curl "${PANEL_URL%/}/api/hpx_pulse/engine" 2>/dev/null | jq -r '.engine_version // empty' 2>/dev/null || true)"
+    pinned_ver="$(hp_panel_curl "${PANEL_URL%/}/api/hpx_pulse/agent/engine/VERSION" 2>/dev/null | tr -d '[:space:]' || true)"
+    [[ "$pinned_ver" =~ ^v?[0-9]+(\.[0-9]+)+$ ]] || pinned_ver=""
   elif [ -n "${HPX_AGENT_ASSETS_BASE:-}" ]; then
     panel_install_url="${HPX_AGENT_ASSETS_BASE%/}/engine-install.sh"
   fi
   if [ -z "$pinned_ver" ]; then
     pinned_ver="$(hp_curl "https://raw.githubusercontent.com/pooyahpx/HPXPANEL/main/scripts/hpx-tunnel-engine.version" 2>/dev/null | tr -d '[:space:]' || true)"
   fi
-  [ -n "$pinned_ver" ] || pinned_ver="1.9.0"
+  [ -n "$pinned_ver" ] || pinned_ver="2.2.0"
   pinned_ver="${pinned_ver#v}"
   log "engine pin · v${pinned_ver}"
   if hp_curl "$ENGINE_INSTALL_URL" -o "$installer"; then
@@ -976,7 +1014,7 @@ ensure_engine() {
   rm -f "$installer"
   [ "$install_ok" = 1 ] || die "HPX tunnel engine install failed — see README: HPX Pulse engine manual install"
   [ -x "$ENGINE_BIN" ] || die "HPX tunnel engine binary missing after install"
-  log "engine ready — $("$ENGINE_BIN" --version 2>/dev/null | head -1 || echo "$ENGINE_BIN")"
+  log "engine ready — v$(engine_installed_version)"
 }
 
 engine_bin() {
@@ -998,6 +1036,13 @@ tunnel_cfg_path() {
 
 tunnel_iface_up() {
   ip link show bp0 2>/dev/null | grep -qE 'state (UP|UNKNOWN)' || return 1
+}
+
+# Since engine v2 a PCK tunnel carries ports only and makes no bp0 interface.
+tunnel_is_ports_only() {
+  [ "${TUNNEL_MODE:-direct_l3}" = "direct_l3" ] || return 1
+  grep -qE '^[[:space:]]*carrier[[:space:]]*=[[:space:]]*"pck"' "$(tunnel_cfg_path)" 2>/dev/null || return 1
+  version_newer "$(engine_installed_version)" "1.99"
 }
 
 tunnel_service_active() {
@@ -1042,7 +1087,11 @@ tunnel_port_listening() {
 tunnel_link_up() {
   case "${TUNNEL_MODE:-direct_l3}" in
     direct_l3)
-      tunnel_iface_up
+      if tunnel_is_ports_only; then
+        tunnel_service_active
+      else
+        tunnel_iface_up
+      fi
       ;;
     reverse_*)
       if [ "${PULSE_SIDE:-}" = "iran" ]; then
@@ -1346,7 +1395,8 @@ sync_pulse_from_panel() {
       ;;
   esac
 
-  if [ "$hash" != "${CONFIG_HASH:-}" ] || [ "$command" = "start" ] || [ "$command" = "restart" ]; then
+  if [ "$hash" != "${CONFIG_HASH:-}" ] || [ "$command" = "start" ] || [ "$command" = "restart" ] \
+    || [ "${ENGINE_UPGRADED:-0}" = 1 ]; then
     # Keep env on disk before unit restart so a concurrent ping purge cannot
     # treat this pulse as an orphan while Sync is mid-apply.
     CONFIG_HASH="$hash"
@@ -1749,7 +1799,7 @@ build_diag_report_json() {
   local ts udp_detail udp_fix="" transport_val orphans orphan_ok="true" orphan_detail
 
   host="$(hostname -f 2>/dev/null || hostname)"
-  eng="$("$ENGINE_BIN" --version 2>/dev/null | head -1 | tr -d '\r' || echo unknown)"
+  eng="$(engine_installed_version)"; eng="${eng:-unknown}"
   ts="$(date +%s 2>/dev/null || echo 0)"
   mss_val="$(toml_mss_value || true)"
   if [ -z "$mss_val" ]; then
@@ -2254,6 +2304,11 @@ first_forward_listen_port() {
 # Prefer bp0 (Direct L3 / spoof). Reverse TCP falls back to ss socket byte totals.
 read_pulse_iface_bytes() {
   local rx=0 tx=0
+  # bp0 may belong to another pulse on this server.
+  if tunnel_is_ports_only; then
+    printf '0 0'
+    return 0
+  fi
   if [ -r /sys/class/net/bp0/statistics/rx_bytes ] && [ -r /sys/class/net/bp0/statistics/tx_bytes ]; then
     rx="$(cat /sys/class/net/bp0/statistics/rx_bytes 2>/dev/null || echo 0)"
     tx="$(cat /sys/class/net/bp0/statistics/tx_bytes 2>/dev/null || echo 0)"
@@ -2302,7 +2357,10 @@ EOF
   iface_rx="${iface_rx:-0}"
   iface_tx="${iface_tx:-0}"
 
-  case "${TUNNEL_MODE:-direct_l3}" in
+  local path_mode="${TUNNEL_MODE:-direct_l3}"
+  # No tunnel address to ping on a ports-only tunnel: measure the user path instead.
+  tunnel_is_ports_only && path_mode="reverse_ports"
+  case "$path_mode" in
     direct_l3)
       if [ "$link" = "true" ]; then
         local peer="10.10.0.2"
@@ -2339,7 +2397,7 @@ EOF
   [ -n "$lat" ] && lat_json="$lat"
   local hb_resp=""
   # Iran must not overwrite abroad's diagnostic message every 5s.
-  if [ "${PULSE_SIDE:-}" = "iran" ] && [[ "${TUNNEL_MODE:-}" == reverse_* ]]; then
+  if [ "${PULSE_SIDE:-}" = "iran" ] && [[ "$path_mode" == reverse_* ]]; then
     hb_resp=$(api_request POST "/api/hpx_pulse/agent/heartbeat" \
       "$(jq -nc \
         --arg s "running" \
@@ -2542,6 +2600,7 @@ cmd_sync() {
     rm -f "$INSTALL_DIR/hpx-pulse-agent.sh.new"
   fi
   ensure_engine
+  maybe_upgrade_engine
   load_env 2>/dev/null || true
   migrate_legacy_agent_registration
   prune_orphan_configs
@@ -2661,7 +2720,9 @@ cmd_status() {
     echo "  tunnel: stopped"
   fi
   if [ "${TUNNEL_MODE:-direct_l3}" = "direct_l3" ]; then
-    if tunnel_iface_up; then
+    if tunnel_is_ports_only; then
+      echo "  link  : ports only (PCK)"
+    elif tunnel_iface_up; then
       echo "  link  : bp0 up"
     else
       echo "  link  : bp0 down"
@@ -2772,7 +2833,7 @@ main() {
     join) cmd_join "$@" ;;
     leave) cmd_leave "$@" ;;
     set-panel-url) cmd_set_panel_url "$@" ;;
-    install-engine) shift; cmd_install_engine "$@" ;;
+    install-engine) cmd_install_engine "$@" ;;
     uninstall-engine) cmd_uninstall_engine ;;
     tcp-check) cmd_tcp_check "$@" ;;
     sync) cmd_sync ;;

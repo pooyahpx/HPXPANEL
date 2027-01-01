@@ -38,6 +38,33 @@ _MSS_BY_PROFILE: dict[str, int] = {
 }
 
 
+# Engine v2 removed the udp and quic carriers of the direct tunnel and refuses to
+# start on them. Pulses saved before that keep working on PCK, which carries the
+# same port forwards. Reverse udp/quic are different transports and still exist.
+_REMOVED_DIRECT_CARRIERS = frozenset({"", "udp", "quic"})
+
+
+def effective_carrier(tunnel_mode: str | None, carrier: str | None) -> str | None:
+    """Carrier the current engine really runs for a stored pulse."""
+    if (tunnel_mode or "direct_l3").startswith("reverse_"):
+        return carrier
+    normalized = (carrier or "").strip().lower()
+    return "pck" if normalized in _REMOVED_DIRECT_CARRIERS else normalized
+
+
+def _has_remote_target(port_forwards: list[str]) -> bool:
+    """True when a forward names a host other than the abroad server itself."""
+    for raw in port_forwards:
+        _, sep, target = (raw or "").partition("=")
+        if not sep:
+            continue
+        for backend in target.split("|"):
+            host, colon, _port = backend.strip().rpartition(":")
+            if colon and host.strip("[]") not in {"127.0.0.1", "localhost", "::1"}:
+                return True
+    return False
+
+
 def mint_tunnel_token() -> str:
     return secrets.token_urlsafe(32)
 
@@ -114,20 +141,50 @@ def _server_tls_block(transport: str, domain: str | None) -> str:
 def _mux_block(transport: str) -> str:
     if transport not in _MUX_TRANSPORTS:
         return ""
+    # mux v2 gives every stream its own window (mux_streambuffer), and one stream
+    # moves at most one window per round trip. 32-64 KiB capped users at ~10 Mbit/s
+    # on a 40 ms path and stalled KCP/xDi; 2 MiB / 16 MiB are the engine's own values.
     # Large frames (32KiB) stall on Iran paths even over KCP/QUIC when path MTU is low.
     # Keep bigger frames for TCP-family mux; clamp UDP carriers.
     if transport in {"kcp", "quic", "xdi"}:
         return """mux_con = 8
 mux_version = 2
 mux_framesize = 4096
-mux_recievebuffer = 4194304
-mux_streambuffer = 32768
+mux_recievebuffer = 16777216
+mux_streambuffer = 2097152
 """
     return """mux_con = 8
 mux_version = 2
 mux_framesize = 32768
-mux_recievebuffer = 4194304
-mux_streambuffer = 65536
+mux_recievebuffer = 16777216
+mux_streambuffer = 2097152
+"""
+
+
+# preset → (window in packets, FEC parity shards per 10 data shards). Same values
+# the engine's own wizard writes; without them KCP runs its slow defaults, no FEC.
+_KCP_BY_PRESET: dict[str, tuple[int, int]] = {
+    "balance": (512, 2),
+    "turbo": (1024, 3),
+    "aggressive": (2048, 4),
+}
+
+
+def _kcp_block(transport: str, preset: str) -> str:
+    """KCP tuning for the transports that ride on it. Both ends must match."""
+    if transport not in {"kcp", "xdi"}:
+        return ""
+    window, parity = _KCP_BY_PRESET.get(preset, _KCP_BY_PRESET["turbo"])
+    return f"""kcp_mtu = 1250
+kcp_interval = 10
+kcp_resend = 2
+kcp_nodelay = 1
+kcp_nocongestion = 1
+kcp_sndwnd = {window}
+kcp_rcvwnd = {window}
+kcp_acknodelay = true
+kcp_datashards = 10
+kcp_parityshards = {parity}
 """
 
 
@@ -276,7 +333,7 @@ def render_iran_server(
 ) -> str:
     ports = _reverse_ports_block(port_forwards or [])
     tls = _server_tls_block(transport, domain)
-    mux = _mux_block(transport)
+    mux = _mux_block(transport) + _kcp_block(transport, preset)
     # Iran↔abroad paths often drop large TCP segments (UDP still works). Clamp MSS
     # like BackPack Health Check recommends when path MTU < 1500.
     mss_line = f"mss = {mss}\n" if mss and mss > 0 else ""
@@ -303,7 +360,7 @@ def render_abroad_client(
     preset: str,
     mss: int = DEFAULT_MSS,
 ) -> str:
-    mux = _mux_block(transport)
+    mux = _mux_block(transport) + _kcp_block(transport, preset)
     mss_line = f"mss = {mss}\n" if mss and mss > 0 else ""
     return f"""[client]
 remote_addr = "{iran_ip}:{control_port}"
@@ -331,7 +388,7 @@ def render_for_side(
     domain = getattr(pulse, "domain", None) or None
     mss = resolve_mss(pulse)
 
-    carrier = pulse.carrier or "udp"
+    carrier = effective_carrier(mode, pulse.carrier) or "pck"
     if (carrier or "").lower() == "spoof" and mode.startswith("reverse_"):
         raise ValueError("carrier=spoof is Direct L3 only — refuse reverse rendering")
 
@@ -368,4 +425,6 @@ def render_for_side(
     }
     if side == "iran":
         return render_iran_l3(abroad_ip=pulse.abroad_public_ip, **common)
+    if carrier == "pck" and _has_remote_target(port_forwards):
+        common["spoof_block"] = "pck_remote_targets = true\n"
     return render_abroad_l3(**common)

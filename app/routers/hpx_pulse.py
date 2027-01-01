@@ -174,6 +174,12 @@ async def download_hpx_pulse_engine_checksums():
     return PlainTextResponse(path.read_text(encoding="utf-8"), media_type="text/plain; charset=utf-8")
 
 
+@router.get("/agent/engine/VERSION", response_class=PlainTextResponse)
+async def get_hpx_pulse_engine_version():
+    """Engine version this panel pins. Public: agents have no admin session."""
+    return PlainTextResponse(engine_mirror.engine_version())
+
+
 @router.get("/agent/engine/{arch}")
 async def download_hpx_pulse_engine(arch: str):
     try:

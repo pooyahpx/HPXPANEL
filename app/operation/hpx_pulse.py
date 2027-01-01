@@ -115,7 +115,7 @@ async def _reap_pending_deletes(db: AsyncSession) -> int:
 
 
 from app.services.hpx_pulse.healer import AGENT_STALE_SECONDS, _agent_stale
-from app.services.hpx_pulse.tunnel_render import mint_tunnel_token, render_for_side
+from app.services.hpx_pulse.tunnel_render import effective_carrier, mint_tunnel_token, render_for_side
 from app.utils.crypto import decrypt_secret, encrypt_secret, hash_api_key
 from app.utils.helpers import resolve_panel_base_url
 
@@ -276,7 +276,7 @@ def _to_response(db_pulse: HpxPulse) -> HpxPulseResponse:
         "profile_id": db_pulse.profile_id,
         "goal": db_pulse.goal,
         "tunnel_mode": db_pulse.tunnel_mode,
-        "carrier": db_pulse.carrier,
+        "carrier": effective_carrier(db_pulse.tunnel_mode, db_pulse.carrier),
         "preset": db_pulse.preset,
         "iran_public_ip": db_pulse.iran_public_ip,
         "abroad_public_ip": db_pulse.abroad_public_ip,

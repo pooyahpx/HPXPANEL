@@ -155,8 +155,8 @@ _PROFILES: dict[str, dict] = {
         "base_score": 95,
     },
     "pulse-reverse-udp": {
-        "title": "Escape / Reverse UDP",
-        "title_fa": "فرار / Reverse UDP",
+        "title": "Reverse UDP (UDP services only)",
+        "title_fa": "Reverse UDP (فقط سرویس‌های UDP)",
         "tunnel_mode": "reverse_udp",
         "carrier": "udp",
         "preset": "turbo",
@@ -203,10 +203,11 @@ _PROFILES: dict[str, dict] = {
         "base_score": 76,
     },
     "pulse-clean-udp": {
-        "title": "Clean Direct (UDP)",
-        "title_fa": "دایرکت UDP تمیز",
+        # Engine v2 removed the direct udp carrier; the id stays for saved pulses.
+        "title": "Direct Turbo (PCK)",
+        "title_fa": "دایرکت توربو (PCK)",
         "tunnel_mode": "direct_l3",
-        "carrier": "udp",
+        "carrier": "pck",
         "preset": "turbo",
         "base_score": 55,
     },
@@ -449,14 +450,14 @@ def advise(
                 opt_warnings.append("KCP+FEC uses more CPU and bandwidth than Stealth")
 
         elif pid == "pulse-reverse-udp":
-            score = _score_reverse_base(goal, low_cpu, score, reasons, reasons_fa)
-            reasons.append("Raw UDP reverse — lightest escape when TCP/WS path is broken")
-            reasons_fa.append("Reverse UDP خام — سبک‌ترین فرار وقتی مسیر TCP/WS خراب است")
+            reasons.append("Forwards UDP services (Hysteria, WireGuard, TUIC) over UDP")
+            reasons_fa.append("فوروارد سرویس‌های UDP مثل Hysteria و WireGuard و TUIC روی UDP")
+            # The engine opens no TCP listener on this transport.
+            score -= 30
+            opt_warnings.append("UDP only: VLESS/Reality/Trojan over TCP will NOT pass — use KCP or QUIC for those")
             if req.udp_reachable is False:
                 score -= 35
                 opt_warnings.append("UDP path reported blocked — not recommended")
-            if goal == "speed" or intent in {"fast", "hard", "mobile"}:
-                score += 36 if intent in {"hard", "mobile"} else 8
 
         elif pid in {"pulse-reverse-quic", "pulse-tcp-pass-quic"}:
             score = _score_reverse_base(goal, low_cpu, score, reasons, reasons_fa)
@@ -510,19 +511,15 @@ def advise(
                 score -= 5
 
         elif pid == "pulse-clean-udp":
+            reasons.append("Direct PCK with the turbo preset — port forwards on clean routes")
+            reasons_fa.append("دایرکت PCK با پریست توربو — فوروارد پورت روی مسیر تمیز")
             if goal in {"stealth", "balanced"}:
                 score -= 10
-            if goal == "speed" or intent == "fast":
+            if goal == "speed":
                 score += 10
-            if req.udp_reachable is False:
-                score -= 40
-                opt_warnings.append("UDP path reported blocked — not recommended")
-            elif req.udp_reachable is True and loss < 5:
-                score += 15
-                reasons.append("Clean UDP path with low loss")
-                reasons_fa.append("مسیر UDP تمیز با لاس کم")
-            reasons.append("Lowest CPU overhead on clean routes")
-            reasons_fa.append("کمترین مصرف CPU روی مسیر تمیز")
+            if low_cpu:
+                score -= 15
+                opt_warnings.append("1 CPU core: prefer Reverse TCP Stealth for port forwards")
 
         elif pid in _SPOOF_PROFILE_IDS:
             reasons.append(
@@ -585,8 +582,6 @@ def advise(
         "pulse-tcp-pass-quic",
         "pulse-reverse-kcp",
         "pulse-reverse-quic",
-        "pulse-reverse-udp",
-        "pulse-clean-udp",
     }
     _tcp_safe = {
         "pulse-reverse-tcp-stealth-mtu-extreme",

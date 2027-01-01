@@ -128,6 +128,11 @@ async def download_nova_engine_checksums():
     return PlainTextResponse(path.read_text(encoding="utf-8"), media_type="text/plain; charset=utf-8")
 
 
+@router.get("/agent/engine/VERSION", response_class=PlainTextResponse)
+async def get_nova_engine_version():
+    return PlainTextResponse(engine_mirror.engine_version())
+
+
 @router.get("/agent/engine/{arch}")
 async def download_nova_engine(arch: str):
     try:

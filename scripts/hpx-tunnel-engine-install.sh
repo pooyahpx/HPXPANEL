@@ -100,9 +100,7 @@ fi
 
 if [ "${HPX_ENGINE_FORCE:-0}" = "1" ] && [ -e "$TARGET" ]; then
   _hpx_banner "HPX TUNNEL ENGINE" "reinstall"
-  _hpx_step "Removing previous binary..."
-  rm -f "$TARGET"
-  _hpx_ok "Cleared $TARGET"
+  _hpx_dim "The current engine stays in place until the new one is verified"
 else
   _hpx_banner
 fi
@@ -116,7 +114,7 @@ if [ -z "$engine_version" ]; then
   engine_version="$("${CURL[@]}" "https://raw.githubusercontent.com/${ENGINE_REPO}/main/scripts/hpx-tunnel-engine.version" 2>/dev/null | tr -d '[:space:]' || true)"
 fi
 # Last resort — keep in sync with scripts/hpx-tunnel-engine.version
-[ -n "$engine_version" ] || engine_version="1.9.0"
+[ -n "$engine_version" ] || engine_version="2.2.0"
 engine_version="${engine_version#v}"
 release_tag="hpx-tunnel-engine-v${engine_version}"
 
@@ -245,7 +243,7 @@ else
 fi
 
 _hpx_step "Extracting archive..."
-tar -xzf "$work/engine.tgz" -C "$work"
+tar --no-same-owner -xzf "$work/engine.tgz" -C "$work"
 
 bin="$(find "$work" -maxdepth 2 -type f -name hpx-tunnel-engine -perm -111 | head -1)"
 if [ -z "$bin" ]; then
@@ -257,7 +255,14 @@ fi
 [ -n "$bin" ] || { _hpx_fail_full "Binary not found inside archive"; exit 1; }
 
 _hpx_step "Installing to $TARGET ..."
-install -m 755 "$bin" "$TARGET"
+chmod 755 "$bin"
+if ! "$bin" -v >/dev/null 2>&1; then
+  _hpx_fail_full "The downloaded engine does not run on this server"
+  exit 1
+fi
+# Replace in one step so a running tunnel never sees a missing or half-written file.
+install -m 755 "$bin" "${TARGET}.new"
+mv -f "${TARGET}.new" "$TARGET"
 _hpx_ok "Installed · source: ${ENGINE_SOURCE:-unknown}"
 
 _hpx_success_full "$engine_version"
